@@ -1,0 +1,9 @@
+{
+  "global": {
+    "cmd-n": "mod.open:conductr-new-agent",
+    "cmd-t": "conductr-spaces.same-agent",
+    "cmd-shift-t": "conductr-spaces.new-agent-tab",
+    "cmd-shift-n": "conductr-spaces.new-space",
+    "cmd-shift-a": "conductr-spaces.archive"
+  }
+}

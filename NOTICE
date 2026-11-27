@@ -1,0 +1,37 @@
+Conductr
+Copyright (c) 2026 Mark Chaimungkalanont
+
+Conductr is licensed under the MIT License (see LICENSE), except for the files
+listed below, which are derived from other projects and stay under their own
+licences.
+
+--------------------------------------------------------------------------
+Herdr App  (https://github.com/herdrdev/herdr-app)
+Licensed under the Apache License, Version 2.0 (see LICENSE-APACHE).
+
+The following files are modified copies of files shipped with Herdr App
+0.1.18 (defaults/). Each mod file says at its top that it was changed, and
+every changed line in it ends in a `// +tag` comment:
+
+  mods/conductr-spaces/main.js     from the `spaces` mod
+  mods/conductr-agents/main.js     from the `agents` mod
+  mods/conductr-worktree/main.js   from the `worktree` mod
+  layouts/conductr.json            from the `main` layout: the spaces and
+                                   agents blocks show the Conductr mods, and
+                                   a zero-height block runs conductr-renamer
+
+The following files include two constants (the avatar color table and the
+leading-emoji pattern) taken unchanged from Herdr App's `spaces` mod:
+
+  mods/conductr-spaces/lib/space-tile.js
+  mods/conductr-agents/lib/space-tile.js
+
+These files remain under the Apache License, Version 2.0. Every other file is
+original work under the MIT License.
+
+--------------------------------------------------------------------------
+herdr-workspace-renamer  (https://github.com/ryanlewis/herdr-workspace-renamer)
+Copyright (c) 2026 Ryan Lewis. MIT License (see LICENSE).
+
+mods/conductr-renamer/ follows its naming rules (which name wins, and that a
+name you chose is left alone), rewritten for the Herdr app.
