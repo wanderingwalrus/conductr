@@ -6,24 +6,35 @@
 // Agents are the installed ones Herdr knows (knownAgents). What each offers:
 // catalog.js. What is chosen from that: choice.js. The folder names and the
 // recent folders: folders.js. Pull request links in the message, and whether
-// the folder is a checkout of their repo: links.js.
+// the folder is a checkout of their repo: links.js. Each agent wears its own
+// icon, and each folder the tile of the space open there (lib/space-tile.js).
+// Copying the focused tab's conversation into the new agent: carry.js.
 
-import { View, div } from "gpui-kit";
+import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, TextareaState, Textarea, InputState, Input } from "gpui-base";
-import { run, props, closeOverlay, shared, setShared, theme, spaces, panes, focused, knownAgents, pickFolder, exec, home, checking, window } from "herdr";
-import { DEFAULT, LAST_KEY, agentKind, flagsFor, launchArgv, parseLast, withTask } from "./lib/agent-flags.js";
+import { run, props, closeOverlay, shared, setShared, theme, spaces, panes, focused, knownAgents, pickFolder, exec, hc, home, readTextFile, notify, checking, window } from "herdr";
+import { DEFAULT, LAST_KEY, agentKind, flagsFor, launchArgv, modelOf, parseLast, withTask } from "./lib/agent-flags.js";
+import { CARRY_KEY, CODEX_THREADS, DROP, HELD, STOP, clock, copyBlocked, forkArgv, fullBlocked, handoffArgv, heldName, nameOf, parseCarry, parseCodexThreads, parseForeground, sourceKind, withHandoff } from "./carry.js";
+import { parseClaudeSession } from "./lib/claude-session.js";
 import { catalogFor } from "./catalog.js";
 import { chosenEffort, chosenModel, effortsOn, parseJson } from "./choice.js";
 import { checkoutOf, labels, lastPart, parseRecent, remembered, tilde } from "./folders.js";
 import { LOOK, mismatch, parseCheckouts, prLinks, shortName } from "./links.js";
+import { COLORS_KEY, DIRS_KEY, ICONS_KEY, avatarText, dirLabel, placeOf, spaceAt, stringMap, tileFill } from "./lib/space-tile.js";
 
 /** @typedef {Record<string, `#${string}`>} Theme theme() as the color it is */
 /** @typedef {import("gpui-kit").Context} Context */
 /** @typedef {import("./choice.js").Catalog} Catalog */
 /** @typedef {Awaited<ReturnType<typeof knownAgents>>[number]} Agent */
 /** @typedef {import("./links.js").Checkout} Checkout */
+/** @typedef {import("gpui-kit").Element} Element */
+/** @typedef {import("./carry.js").Source} Source */
+/** @typedef {import("./carry.js").Mode} Mode */
 
 const MOD = "conductr-new-agent";
+
+/** Herdr's own icon set. */
+const ICON_DIR = "mods/workspace-chrome";
 
 /** localStorage: the last homes started in, newest first. */
 const RECENT = "new-agent.recent";
@@ -60,6 +71,31 @@ async function repoRoot(dir, on) {
   } catch {
     return dir; // git isn't there, or the machine is away: the folder itself will do
   }
+}
+
+/** How long a hidden fork may take to write its handoff. */
+const HANDOFF_MS = 300_000;
+/** After this long, the wait says long conversations take a while. */
+const SLOW_MS = 60_000;
+
+/**
+ * The conversation in terminal `address`, running the agent `key`, or why
+ * there is none to copy.
+ * @param {string} address @param {string} key
+ * @returns {Promise<Source | string>}
+ */
+async function sourceOf(address, key) {
+  const kind = sourceKind(key);
+  if (!kind) return "This tab isn't running Claude or Codex.";
+  const r = await hc(["get", address, "--json"]);
+  const fg = r.code === 0 ? parseForeground(r.stdout) : null;
+  if (!fg) return "Couldn't tell which process this tab runs.";
+  if (kind === "claude") {
+    const s = parseClaudeSession(await readTextFile(`${home()}/.claude/sessions/${fg.pid}.json`));
+    return s ? { kind, key, id: s.session, argv: fg.argv, cwd: s.cwd } : "Couldn't tell which conversation this tab holds.";
+  }
+  const id = parseCodexThreads((await exec("sh", ["-c", CODEX_THREADS, "sh", String(fg.pid)], { timeout: 10000 })).stdout);
+  return id ? { kind, key, id, argv: fg.argv } : "Couldn't tell which conversation this tab holds.";
 }
 
 const recentHomes = () => parseRecent(localStorage.getItem(RECENT));
@@ -105,6 +141,28 @@ export default class NewAgent extends View {
   waiting = false;
   /** @type {string | null} the warning (repo and folder) Start has already been held back for once */
   passed = null;
+  /** @type {Source | null} the conversation in the tab the dialog opened from, once found */
+  source = null;
+  /** Why there is no source to copy, while there is none. */
+  missing = "Looking at this tab…";
+  /** The tab's conversation is still being looked up: a Start that copies waits for it. */
+  finding = false;
+  /** The copy choice: whether to copy, and how. Remembered on this computer. */
+  carry = parseCarry(null);
+  /** The copy mode list is open. */
+  modes = false;
+  /** A handoff is being written: Start waits for it. */
+  handing = false;
+  /** When the handoff started, in ms since the epoch: the wait shows how long it has been. */
+  handingSince = 0;
+  /** @type {import("gpui-kit").Task | null} the task waiting for the handoff, cancelled by Cancel */
+  handoffTask = null;
+  /** @type {string | null} the name the hidden fork's process id is filed under while it writes (carry.js HELD) */
+  held = null;
+  /** @type {import("gpui-kit").Task | null} redraws the wait's clock each second */
+  ticker = null;
+  /** The dialog closed while the handoff was being written: don't start. */
+  closed = false;
 
   /** @param {unknown} _props @param {Context} cx */
   init(_props, cx) {
@@ -116,6 +174,9 @@ export default class NewAgent extends View {
     this.machine = space?.machine ?? null;
     this.here = focused()?.cwd || panes().find((p) => p.tab === tab && p.cwd)?.cwd || space?.folder || home();
     this.recent = this.machine ? [] : recentHomes();
+    this.carry = parseCarry(localStorage.getItem(CARRY_KEY));
+    const from = focused()?.terminal ?? panes().find((p) => p.tab === tab && p.focused)?.terminal ?? null;
+    const fromKey = panes().find((p) => p.terminal === from)?.program.key ?? "";
     this.text = TextareaState.new({ placeholder: "What should it do? (optional)", rows: 6 });
     // Whichever enter the textarea submits on, shift-enter stays a new line.
     this.text.on("submit", (e, cx) => (e?.shift ? this.text.replace("\n") : this.start(cx)));
@@ -128,6 +189,24 @@ export default class NewAgent extends View {
     // The dialog takes the keyboard as it opens: take it back once it has.
     cx.timer.after(300, () => this.text.focus());
     if (checking()) return;
+    if (from && !this.machine) {
+      this.finding = true;
+      cx.spawn(async (cx) => {
+        try {
+          const found = await sourceOf(from, fromKey);
+          if (typeof found === "string") this.missing = found;
+          else this.source = found;
+        } catch (e) {
+          console.log(`${MOD}: couldn't look up this tab's conversation: ${e instanceof Error ? e.message : e}`);
+          this.missing = "Couldn't look up this tab's conversation.";
+        }
+        this.finding = false;
+        const go = this.waiting;
+        this.waiting = false;
+        cx.notify();
+        if (go) this.start(cx);
+      });
+    } else if (!from) this.missing = "No tab is focused.";
     cx.spawn(async (cx) => {
       this.root = await repoRoot(this.here, this.machine);
       this.homes[this.here] = this.homes[this.root] = this.root;
@@ -172,6 +251,24 @@ export default class NewAgent extends View {
 
   save() {
     setShared(LAST_KEY, this.last);
+  }
+
+  /** Why copying can't be done, or null. */
+  copyBlocked() { return copyBlocked({ source: this.source, missing: this.missing, remote: Boolean(this.machine) }); }
+  /** Why a full copy can't go to the picked agent, or null. */
+  fullBlocked() { const a = this.agent(); return a ? fullBlocked(this.source, a.key, a.name) : null; }
+  /** How it copies: full only while full can be done. @returns {Mode} */
+  mode() { return this.carry.mode === "full" && !this.fullBlocked() ? "full" : "compacted"; }
+  /** It copies, as far as can be done. Only into a new tab: a new space is somewhere else to start. */
+  copying() { return this.place === "tab" && this.carry.on && !this.copyBlocked(); }
+
+  /** @param {Partial<{ on: boolean, mode: Mode }>} change @param {Context} cx */
+  pickCarry(change, cx) {
+    this.carry = { ...this.carry, ...change };
+    localStorage.setItem(CARRY_KEY, JSON.stringify(this.carry));
+    this.modes = false;
+    this.text.focus();
+    cx.notify();
   }
 
   /**
@@ -243,6 +340,7 @@ export default class NewAgent extends View {
   /** @param {"tab" | "space"} place @param {Context} cx */
   pickPlace(place, cx) {
     this.place = place;
+    if (place !== "tab") this.modes = false;
     this.custom = null;
     this.text.focus();
     this.check(cx);
@@ -279,14 +377,20 @@ export default class NewAgent extends View {
     });
   }
 
-  close() { closeOverlay(props().overlay); }
+  close() {
+    this.closed = true;
+    this.ticker?.cancel();
+    closeOverlay(props().overlay);
+  }
 
   /** @param {Context} cx */
   start(cx) {
     const a = this.agent();
-    if (!a) return;
+    if (!a || this.handing) return;
     // A pull request of another repo: the first press only shows the warning.
     if (this.looking && prLinks(this.text.value()).length) { this.waiting = true; cx.notify(); return; }
+    // Asked to copy before the tab's conversation is found: it starts once it is.
+    if (this.finding && this.place === "tab" && this.carry.on) { this.waiting = true; cx.notify(); return; }
     const wrong = this.warning();
     const key = wrong && `${wrong.repo} ${this.folder()}`;
     if (key && this.passed !== key) { this.passed = key; cx.notify(); return; }
@@ -300,13 +404,126 @@ export default class NewAgent extends View {
       this.save();
     }
     const task = this.text.value().trim();
-    const folder = this.folder();
+    // Settled now: what is picked while a handoff is written changes nothing.
+    const where = { place: this.place, folder: this.folder(), space: spaces().find((s) => s.active)?.id };
+    const source = this.copying() ? this.source : null;
+    if (!source) { this.launch(a.key, argv, task, where); return; }
+    // Claude finds a conversation by the folder it was started in, so its fork starts there.
+    if (this.mode() === "full") { this.launch(a.key, forkArgv(argv, source), task, { ...where, folder: source.cwd ?? where.folder }); return; }
+    this.handing = true;
+    this.handingSince = Date.now();
+    this.modes = false;
+    this.ticker = cx.timer.every(1000, (cx) => cx.notify());
+    this.handoffTask = cx.spawn(async (cx) => {
+      const handoff = await this.handoff(source);
+      this.stopHanding();
+      if (this.closed) return;
+      if (handoff === null) { cx.notify(); return; }
+      this.launch(a.key, argv, withHandoff(handoff, task, source.kind), where);
+    });
+    cx.notify();
+  }
+
+  stopHanding() {
+    this.handing = false;
+    this.ticker?.cancel();
+    this.ticker = null;
+    this.handoffTask = null;
+  }
+
+  /**
+   * Stops waiting for the handoff, ends the hidden fork writing it and goes
+   * back to the dialog.
+   * @param {Context} cx
+   */
+  cancelHandoff(cx) {
+    this.handoffTask?.cancel();
+    this.release(true);
+    this.stopHanding();
+    this.text.focus();
+    cx.notify();
+  }
+
+  /**
+   * Lets go of the hidden fork's process id file: removed, and with `stop` the
+   * fork is ended first.
+   * @param {boolean} stop
+   */
+  release(stop) {
+    const name = this.held;
+    if (!name) return;
+    this.held = null;
+    exec("/bin/sh", ["-c", stop ? STOP : DROP, "sh", name], { timeout: 5000 })
+      .catch((e) => console.log(`${MOD}: ${stop ? "stopping" : "tidying after"} the handoff: ${e instanceof Error ? e.message : e}`));
+  }
+
+  /**
+   * The handoff a hidden fork of `source` writes, or null (and a notice) when it can't.
+   * @param {Source} source @returns {Promise<string | null>}
+   */
+  async handoff(source) {
+    const own = this.agents.find((x) => x.key === source.key);
+    /** @param {string} body @returns {null} */
+    const fail = (body) => {
+      notify({ title: "Couldn't copy the context", body, level: "error" });
+      return null;
+    };
+    if (!own) return fail(`${source.key} isn't installed here.`);
+    // The source's own model, so the fork reads what the conversation was cached with.
+    const cmd = handoffArgv(launchArgv(own.run, source.key, modelOf(source.argv)), source);
+    const name = heldName(Date.now(), Math.random());
+    this.held = name;
+    try {
+      const r = await exec("/bin/sh", ["-c", HELD, "sh", name, ...cmd], { cwd: source.cwd ?? this.here, timeout: HANDOFF_MS });
+      this.release(false);
+      const text = r.stdout.trim();
+      if (r.code === 0 && text) return text;
+      console.log(`${MOD}: handoff from ${source.id} failed (${r.code}): ${r.stderr.trim()}`);
+      return fail(r.stderr.trim().split("\n").slice(-2).join(" ") || "The agent wrote nothing.");
+    } catch (e) {
+      console.log(`${MOD}: handoff from ${source.id}: ${e instanceof Error ? e.message : e}`);
+      // It ran out of time or couldn't be waited for: it may still be there.
+      this.release(true);
+      return fail(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  /**
+   * Opens the agent: `argv` its command line, `task` its first message.
+   * @param {string} key the agent's program key @param {string[]} argv @param {string} task
+   * @param {{ place: "tab" | "space", folder: string, space?: string }} where space: the one a new tab goes in
+   */
+  launch(key, argv, task, { place, folder, space }) {
     // A worktree counts as its main checkout, so the list holds homes, not branches.
     if (!this.machine && this.homes[folder]) storeRecent(remembered(recentHomes(), this.homes[folder]));
     this.close();
-    const how = { ...withTask(argv, a.key, task), folder };
-    if (this.place === "space") run("space.new", how);
-    else run("tab.new", { space: spaces().find((s) => s.active)?.id, ...how });
+    const how = { ...withTask(argv, key, task), folder };
+    if (place === "space") run("space.new", how);
+    else run("tab.new", { space, ...how });
+  }
+
+  /**
+   * Draws folders' tiles: the tile of the space open there (its repo's icon,
+   * else its letter, on its color), else the folder's letter on a plain tile.
+   * Another machine's folders get plain tiles: the icons are of this one's.
+   * @param {Theme} t
+   * @returns {(id: string, dir: string, size: number) => Element}
+   */
+  tiles(t) {
+    const ps = panes();
+    const local = this.machine ? [] : spaces();
+    const icons = this.machine ? {} : stringMap(shared(ICONS_KEY));
+    const repos = stringMap(shared(DIRS_KEY));
+    const colors = stringMap(shared(COLORS_KEY));
+    return (id, dir, size) => {
+      const space = spaceAt(dir, local, ps);
+      const icon = icons[dir] || (space ? icons[placeOf(space, ps)] : "");
+      const tile = h_flex().id(id).size(size).flex_none().rounded(size > 16 ? 5 : 4).items_center().justify_center()
+        .bg(space ? /** @type {`#${string}`} */ (tileFill(colors[space.id], t)) : t.raised);
+      if (icon) return tile.child(image(icon).w(size - 4).h(size - 4).flex_none().rounded(3));
+      return tile.text_size(size * 0.58).font_bold().text_color(space ? "#ffffff" : t.muted)
+        .child(avatarText(dirLabel(dir, repos, home())));
+    };
   }
 
   /**
@@ -327,14 +544,16 @@ export default class NewAgent extends View {
    * @param {Theme} t
    */
   recentList(t) {
+    const tile = this.tiles(t);
     /**
-     * @param {string} id @param {string} name @param {string} path @param {boolean} on
+     * @param {string} id @param {Element} lead @param {string} name @param {string} path @param {boolean} on
      * @param {(cx: Context) => void} action
      * @param {((cx: Context) => void) | null} [remove] its × takes it off the list
      */
-    const row = (id, name, path, on, action, remove = null) => {
-      const el = h_flex().id(id).h(28).pl(10).pr(4).gap(10).items_center().rounded(6)
+    const row = (id, lead, name, path, on, action, remove = null) => {
+      const el = h_flex().id(id).h(28).pl(8).pr(4).gap(8).items_center().rounded(6)
         .bg(on ? t.selected : t.popover).cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => action(cx))
+        .child(lead)
         .child(div().flex_none().text_size(12.5).text_color(t.foreground).child(name))
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(path));
       if (!remove) return el;
@@ -350,11 +569,12 @@ export default class NewAgent extends View {
         this.homes[c.dir] = c.dir; // a recent one is a home already
         this.inFolder(c.dir, cx);
       };
-      return row(`na-r-${i}`, c.name, c.name === path ? "" : path, i === 0, select, c.recent ? (cx) => this.forget(c.dir, cx) : null);
+      return row(`na-r-${i}`, tile(`na-r-${i}-tile`, c.dir, 18), c.name, c.name === path ? "" : path, i === 0, select, c.recent ? (cx) => this.forget(c.dir, cx) : null);
     });
     return v_flex().ml(60).p(4).gap(1).rounded(8).border_1().border_color(t.input).bg(t.popover)
       .children(rows)
-      .child(row("na-r-pick", "Choose folder…", "", false, (cx) => this.choose(cx)));
+      .child(row("na-r-pick", h_flex().size(18).flex_none().items_center().justify_center()
+        .child(svg(`${ICON_DIR}/folder.svg`).size(14).text_color(t.muted)), "Choose folder…", "", false, (cx) => this.choose(cx)));
   }
 
   /**
@@ -378,6 +598,77 @@ export default class NewAgent extends View {
       .child(`Start in ${lastPart(there)}`));
   }
 
+  /**
+   * "[x] Copy <mode ▾> context" and what that does; greyed out, with why on
+   * hover, when it can't be done.
+   * @param {Theme} t
+   */
+  carryRow(t) {
+    const blocked = this.copyBlocked();
+    const on = this.carry.on && !blocked;
+    const mode = this.mode();
+    const from = nameOf(this.source?.kind ?? "claude");
+    const box = h_flex().size(14).flex_none().items_center().justify_center().rounded(4).border_1()
+      .border_color(on ? t.accent : t.input).bg(on ? t.accent : t.background)
+      .text_size(10).font_bold().text_color(t.solid_foreground).child(on ? "✓" : "");
+    const check = h_flex().id("na-copy").h(26).gap(6).flex_none().items_center().text_size(12)
+      .text_color(on ? t.foreground : t.muted)
+      .when(Boolean(blocked), (el) => el.opacity(0.5).tooltip(/** @type {string} */ (blocked)))
+      .when(!blocked, (el) => el.cursor_pointer().on_click((_e, cx) => this.pickCarry({ on: !this.carry.on }, cx)))
+      .child(box).child("Copy");
+    const pick = h_flex().id("na-mode").h(26).pl(8).pr(6).gap(6).flex_none().items_center().rounded(7).border_1()
+      .border_color(t.input).bg(this.modes ? t.hover : t.raised).text_size(12).text_color(on ? t.foreground : t.muted)
+      .when(Boolean(blocked), (el) => el.opacity(0.5).tooltip(/** @type {string} */ (blocked)))
+      .when(!blocked, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover))
+        .on_click((_e, cx) => { this.modes = !this.modes; cx.notify(); }))
+      .child(mode).child(div().text_color(t.dim).child(this.modes ? "▴" : "▾"));
+    const what = !on ? ""
+      : mode === "full" ? `an exact copy of this tab's ${from} conversation`
+        : `a handoff ${from} writes from this tab, then your message`;
+    return h_flex().items_center().gap(8)
+      .child(div().w(52).flex_none().text_size(11.5).text_color(t.dim).child("Context"))
+      .child(check).child(pick).child(div().text_size(12).text_color(t.foreground).opacity(on ? 1 : 0.5).child("context"))
+      .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(what));
+  }
+
+  /**
+   * The wait for the handoff, in place of the Context row: a spinner, how long
+   * it has been, and Cancel.
+   * @param {Theme} t
+   */
+  handingPanel(t) {
+    const from = nameOf(this.source?.kind ?? "claude");
+    const ms = Date.now() - this.handingSince;
+    const hint = ms < SLOW_MS
+      ? "Summarising the conversation for the new tab. This tab is untouched."
+      : `Still going: long conversations take a few minutes. It gives up at ${clock(HANDOFF_MS)}.`;
+    return h_flex().id("na-handing").px(12).py(10).gap(12).items_center().rounded(9).border_1()
+      .border_color(t.accent).bg(t.raised)
+      .child(svg(`${ICON_DIR}/spinner.svg`).size(16).flex_none().text_color(t.accent).spin(900))
+      .child(v_flex().flex_1().min_w(0).gap(2)
+        .child(div().text_size(13).font_medium().text_color(t.foreground).child(`${from} is writing the handoff`))
+        .child(div().text_size(11.5).text_color(t.dim).child(hint)))
+      .child(div().flex_none().text_size(15).font_medium().text_color(t.foreground).child(clock(ms)))
+      .child(h_flex().id("na-handing-cancel").h(28).px(12).flex_none().items_center().rounded(7).border_1()
+        .border_color(t.input).bg(t.popover).text_size(12).text_color(t.foreground).cursor_pointer()
+        .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.cancelHandoff(cx)).child("Cancel"));
+  }
+
+  /** The copy modes; full greyed out, with why on hover, when it can't go to the picked agent. @param {Theme} t */
+  modeList(t) {
+    const full = this.fullBlocked();
+    /** @param {Mode} mode @param {string} about @param {string | null} why */
+    const row = (mode, about, why) => h_flex().id(`na-mode-${mode}`).h(28).px(8).gap(10).items_center().rounded(6)
+      .bg(this.mode() === mode ? t.selected : t.popover)
+      .when(Boolean(why), (el) => el.opacity(0.5).tooltip(/** @type {string} */ (why)))
+      .when(!why, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.pickCarry({ mode, on: true }, cx)))
+      .child(div().w(76).flex_none().text_size(12.5).text_color(t.foreground).child(mode))
+      .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(about));
+    return v_flex().ml(60).w(440).p(4).gap(1).rounded(8).border_1().border_color(t.input).bg(t.popover)
+      .child(row("compacted", "a handoff summary; any agent, smaller and cheaper", null))
+      .child(row("full", "the whole conversation; the same agent only", full));
+  }
+
   render() {
     const t = /** @type {Theme} */ (theme());
     const wrong = this.warning();
@@ -387,10 +678,20 @@ export default class NewAgent extends View {
     const effort = this.effort();
     const efforts = this.efforts();
 
-    /** @param {string} id @param {string} text @param {boolean} on @param {(cx: Context) => void} action */
-    const chip = (id, text, on, action) => h_flex().id(id).h(26).px(10).flex_none().items_center().rounded(7).border_1()
+    /**
+     * @param {string} id @param {string} text @param {boolean} on @param {(cx: Context) => void} action
+     * @param {Element | null} [lead] an icon before the text
+     */
+    const chip = (id, text, on, action, lead = null) => h_flex().id(id).h(26).px(10).gap(6).flex_none().items_center().rounded(7).border_1()
       .border_color(on ? t.accent : t.input).bg(on ? t.selected : t.raised).text_color(on ? t.foreground : t.muted)
-      .text_size(12).cursor_pointer().hover((s) => s.opacity(0.85)).on_click((_e, cx) => action(cx)).child(text);
+      .text_size(12).cursor_pointer().hover((s) => s.opacity(0.85)).on_click((_e, cx) => action(cx))
+      .when(Boolean(lead), (el) => el.child(/** @type {Element} */ (lead))).child(text);
+    // A one-color glyph takes the chip's text color; a picture keeps its own.
+    /** @param {Agent} a @param {boolean} on */
+    const agentIcon = (a, on) => !a.icon ? null
+      : a.tint ? svg(a.icon).size(14).flex_none().text_color(on ? t.foreground : t.muted) : image(a.icon).w(14).h(14).flex_none();
+    /** @param {string} name @param {boolean} on */
+    const glyph = (name, on) => svg(`${ICON_DIR}/${name}.svg`).size(13).flex_none().text_color(on ? t.foreground : t.muted);
     /** @param {string} text */
     const label = (text) => div().w(52).flex_none().pt(5).text_size(11.5).text_color(t.dim).child(text);
     /** @param {string} text */
@@ -406,14 +707,18 @@ export default class NewAgent extends View {
       ...shown.map((m) => chip(`m-${m.id}`, m.name ?? m.id, model === m.id, (cx) => this.pickModel(m.id, cx))),
     ];
     const agents = this.agents.length
-      ? this.agents.map((a) => chip(`a-${a.key}`, a.name, a.key === this.last.agent, (cx) => this.pickAgent(a.key, cx)))
+      ? this.agents.map((a) => {
+        const on = a.key === this.last.agent;
+        return chip(`a-${a.key}`, a.name, on, (cx) => this.pickAgent(a.key, cx), agentIcon(a, on));
+      })
       : [note(this.failed ? "Couldn't list the installed agents." : "looking…")];
     const filter = Input.new(this.find).h(26).px(8).rounded(7).border_1().border_color(t.input).bg(t.background)
       .text_size(12).text_color(t.foreground);
-    const folder = h_flex().id("na-folder").min_w(0).h(26).px(6).gap(4).items_center().rounded(7)
+    const folder = h_flex().id("na-folder").min_w(0).h(26).pl(4).pr(6).gap(6).items_center().rounded(7)
       .text_size(12).text_color(t.muted).cursor_pointer()
       .bg(this.menu ? t.hover : t.popover).hover((s) => s.bg(t.hover)).tooltip(tilde(this.folder(), home()))
       .on_click((_e, cx) => { this.menu = !this.menu; cx.notify(); })
+      .child(this.tiles(t)("na-folder-tile", this.folder(), 18))
       .child(div().truncate().child(`in ${this.choices()[0].name}`))
       .child(div().flex_none().text_color(t.dim).child(this.menu ? "▴" : "▾"));
     const go = h_flex().id("na-go").h(32).px(14).items_center().rounded(8).bg(t.solid).text_color(t.solid_foreground)
@@ -423,13 +728,14 @@ export default class NewAgent extends View {
     return v_flex().id(MOD).track_focus(this.handle)
       .on_key_down((e, cx) => {
         if (e.key !== "escape") return;
-        if (this.menu) { this.menu = false; cx.notify(); } else this.close();
+        if (this.handing) this.cancelHandoff(cx);
+        else if (this.menu || this.modes) { this.menu = false; this.modes = false; cx.notify(); } else this.close();
         cx.stop_propagation();
       })
       .w_full().p(18).gap(12).bg(t.popover).text_color(t.foreground)
       .child(h_flex().items_center()
         .child(div().flex_1().text_size(15).font_semibold().child("New agent"))
-        .child(div().text_size(11).text_color(t.dim).child("⌘↵ start · esc close")))
+        .child(div().text_size(11).text_color(t.dim).child(this.handing ? "esc cancel" : "⌘↵ start · esc close")))
       .child(Textarea.new(this.text).w_full().p(10).rounded(9).border_1().border_color(t.accent).bg(t.background)
         .text_size(13).text_color(t.foreground))
       .when(Boolean(wrong), (el) => el.child(this.warningLine(t, wrong)))
@@ -444,11 +750,14 @@ export default class NewAgent extends View {
         .map((e) => chip(`e-${e}`, e, effort === e, (cx) => this.pickEffort(e, cx))))))
       .child(h_flex().items_center().gap(8)
         .child(label("Open in").pt(0))
-        .child(chip("p-tab", "new tab", this.place === "tab", (cx) => this.pickPlace("tab", cx)))
-        .child(chip("p-space", "new space", this.place === "space", (cx) => this.pickPlace("space", cx)))
+        .child(chip("p-tab", "new tab", this.place === "tab", (cx) => this.pickPlace("tab", cx), glyph("terminal", this.place === "tab")))
+        .child(chip("p-space", "new space", this.place === "space", (cx) => this.pickPlace("space", cx), glyph("layers", this.place === "space")))
         .child(folder)
         .child(div().flex_1())
-        .child(go))
-      .when(this.menu, (el) => el.child(this.recentList(t)));
+        .when(!this.handing, (el) => el.child(go)))
+      .when(this.menu, (el) => el.child(this.recentList(t)))
+      .when(this.handing, (el) => el.child(this.handingPanel(t)))
+      .when(!this.handing && this.place === "tab", (el) => el.child(this.carryRow(t)))
+      .when(this.modes, (el) => el.child(this.modeList(t)));
   }
 }

@@ -5,7 +5,7 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { props, closeOverlay, theme, shared, setShared } from "herdr";
+import { props, closeOverlay, theme, shared, setShared, spaces } from "herdr";
 import { SECTIONS_KEY, addSection, parseSections, removeSection, renameSection, storedSections } from "./lib/sections.js";
 
 const read = () => parseSections(shared(SECTIONS_KEY));
@@ -85,6 +85,8 @@ export default class SpaceSection extends View {
       .when(primary, (el) => el.bg(t.solid).text_color(t.solid_foreground))
       .when(!primary, (el) => el.border_1().border_color(t.input).text_color(t.muted))
       .child(text);
+    // The space may not be the current one: the Spaces list's menu opens this for the one clicked.
+    const starts = spaces().find((s) => s.id === this.space)?.name;
     return v_flex().id("conductr-section").track_focus(this.handle)
       .on_key_down((e, cx) => {
         if (e.key !== "escape") return;
@@ -94,7 +96,7 @@ export default class SpaceSection extends View {
       .w_full().p(16).gap(12).bg(t.popover).text_color(t.foreground)
       .child(div().text_size(14).font_semibold().child(this.section ? "Section" : "New section"))
       .when(!this.section, (el) => el.child(div().text_size(12).text_color(t.dim)
-        .child("The current space goes into it. Drag spaces onto its header to add more.")))
+        .child(`${starts ? `"${starts}" goes into it. ` : ""}Drag spaces onto its header to add more.`)))
       .child(Input.new(this.name).h(30).px(8).rounded(7).border_1().border_color(t.accent).bg(t.background)
         .text_size(13).text_color(t.foreground))
       .when(!this.section, (el) => el.child(this.placePicker(t)))

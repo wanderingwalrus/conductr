@@ -30,6 +30,7 @@ export function dialogButton(t, id, label, { main = false, danger = false, disab
     .bg(main ? fill : t.raised)
     .text_color(main ? t.solid_foreground : t.foreground)
     .text_size(12)
+    .child(label)
     .when(disabled, (el) => el.opacity(0.5))
     .when(!disabled, (el) => el.cursor_pointer().hover((s) => s.opacity(0.88)).on_click(onClick));
 }

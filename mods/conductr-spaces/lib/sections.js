@@ -5,11 +5,20 @@
 // new ones, so the views only read, change and store.
 //
 // Stored as { list: [{ id, name } | { id: LOOSE }], of: { spaceId: sectionId },
-// folded: [sectionId] }. The LOOSE entry marks where the spaces in no section
+// folded: [sectionId], recent?: [sectionId] } (once `last?: sectionId` in place of `recent`). The LOOSE entry marks where the spaces in no section
 // sit among the sections; a list without it puts them last.
 
 export const SECTIONS_KEY = "space.sections";
 export const LOOSE = "loose";
+
+/** The most sections a space's menu lists itself; with more in all it adds "Move to…". */
+export const MOVES_LISTED = 2;
+
+/**
+ * `recent` with `id` now the newest.
+ * @param {string[]} recent @param {string} id
+ */
+const usedLast = (recent, id) => [id, ...recent.filter((x) => x !== id)].slice(0, MOVES_LISTED);
 
 /** @typedef {{ id: string, name: string }} Section */
 /**
@@ -18,6 +27,7 @@ export const LOOSE = "loose";
  * @property {string[]} order   section ids and LOOSE, in the order drawn
  * @property {Record<string, string>} of   space id -> section id
  * @property {string[]} folded  ids of the folded sections
+ * @property {string[]} recent  the sections spaces were last put in, newest first: at most MOVES_LISTED, all existing
  */
 
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
@@ -47,7 +57,9 @@ export function parseSections(raw) {
     if (typeof section === "string") of[space] = section;
   }
   const folded = (Array.isArray(stored.folded) ? stored.folded : []).filter((id) => typeof id === "string");
-  return { list, order, of, folded };
+  const used = Array.isArray(stored.recent) ? stored.recent : [stored.last];
+  const recent = [...new Set(list.map((s) => s.id).filter((id) => used.includes(id)).sort((x, y) => used.indexOf(x) - used.indexOf(y)))].slice(0, MOVES_LISTED);
+  return { list, order, of, folded, recent };
 }
 
 /**
@@ -59,6 +71,7 @@ export function storedSections(sec) {
     list: sec.order.flatMap((id) => (id === LOOSE ? [{ id }] : sec.list.filter((s) => s.id === id))),
     of: sec.of,
     folded: sec.folded,
+    ...(sec.recent.length ? { recent: sec.recent } : {}),
   };
 }
 
@@ -91,6 +104,7 @@ export function addSection(sec, section, { below = false, space = null } = {}) {
   return {
     ...reordered({ ...sec, list: [...sec.list, section] }, order),
     of: space ? { ...sec.of, [space]: section.id } : sec.of,
+    recent: space ? usedLast(sec.recent, section.id) : sec.recent,
   };
 }
 
@@ -110,6 +124,7 @@ export function removeSection(sec, id) {
     order: sec.order.filter((x) => x !== id),
     of: Object.fromEntries(Object.entries(sec.of).filter(([, section]) => section !== id)),
     folded: sec.folded.filter((x) => x !== id),
+    recent: sec.recent.filter((x) => x !== id),
   };
 }
 
@@ -144,12 +159,61 @@ export function moveBelowLoose(sec, id) {
  */
 export function assignSpace(sec, space, section) {
   const of = { ...sec.of };
-  if (section && section !== LOOSE) of[space] = section;
+  const into = section && section !== LOOSE;
+  if (into) of[space] = section;
   else delete of[space];
-  return { ...sec, of };
+  return { ...sec, of, recent: into && sec.list.some((s) => s.id === section) ? usedLast(sec.recent, section) : sec.recent };
 }
 
 /** @param {Sections} sec @param {string} id @returns {Sections} */
 export function toggleFolded(sec, id) {
   return { ...sec, folded: sec.folded.includes(id) ? sec.folded.filter((x) => x !== id) : [...sec.folded, id] };
+}
+
+/**
+ * A row of a space's menu: into a section (`here`: the one it is already in),
+ * out of the one it is in, into a new one, or on to the list of all sections.
+ * @typedef {{ kind: "move", section: string, name: string, here?: true } | { kind: "remove" } | { kind: "new" } | { kind: "more" }} MoveChoice
+ */
+
+/**
+ * Where a space can go from its menu. `rows`: every section but its own, in
+ * the order drawn, out of its section when it is in one, and a new section.
+ * With more than MOVES_LISTED sections in all (above and below the loose
+ * spaces alike), `rows` has MOVES_LISTED of them, the ones spaces were last
+ * put in first and then the first drawn, and "more" in place of the new
+ * section. It leads to `more`: every section, its own marked, then a new one.
+ * @param {Sections} sec
+ * @param {unknown} space its id; anything else is a space in no section
+ * @returns {{ rows: MoveChoice[], more: MoveChoice[] }}
+ */
+export function moveChoices(sec, space) {
+  const current = typeof space === "string" ? sectionOf(sec, space) : null;
+  /** @type {MoveChoice[]} */
+  const all = sec.list.map((s) => ({ kind: "move", section: s.id, name: s.name, ...(s.id === current ? { here: /** @type {const} */ (true) } : {}) }));
+  const others = all.filter((m) => m.kind === "move" && !m.here);
+  /** @type {MoveChoice[]} */
+  const remove = current ? [{ kind: "remove" }] : [];
+  if (all.length <= MOVES_LISTED) return { rows: [...others, ...remove, { kind: "new" }], more: [] };
+  const at = (/** @type {MoveChoice} */ m) => (m.kind === "move" ? sec.recent.indexOf(m.section) : -1);
+  // Stable: the ones never used keep the order drawn, after the ones that were.
+  const shown = [...others].sort((a, b) => (at(a) === -1 ? MOVES_LISTED : at(a)) - (at(b) === -1 ? MOVES_LISTED : at(b))).slice(0, MOVES_LISTED);
+  return { rows: [...shown, { kind: "more" }, ...remove], more: [...all, { kind: "new" }] };
+}
+
+/** A space's name in a menu row is cut to this, so the section after it still shows. */
+const NAME_MOST = 16;
+
+/**
+ * What a menu row says. `other`: the name of the space it moves when that is
+ * not the one the menu is for (a worktree's row moves its main checkout).
+ * @param {MoveChoice} choice @param {string | null} [other]
+ */
+export function choiceLabel(choice, other = null) {
+  if (other && other.length > NAME_MOST) other = `${other.slice(0, NAME_MOST - 1).trimEnd()}…`;
+  const who = other ? `"${other}" ` : "";
+  if (choice.kind === "move") return `Move ${who}to ${choice.name}`;
+  if (choice.kind === "more") return `Move ${who}to…`;
+  if (choice.kind === "remove") return `Remove ${who}from section`;
+  return other ? `New section with "${other}"…` : "New section…";
 }

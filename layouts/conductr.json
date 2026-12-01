@@ -73,6 +73,18 @@
           },
           "min": 0,
           "resizable": false
+        },
+        {
+          "id": "conductr-resume",
+          "type": "block",
+          "content": {
+            "mod": "conductr-resume"
+          },
+          "size": {
+            "px": 0
+          },
+          "min": 0,
+          "resizable": false
         }
       ],
       "size": {

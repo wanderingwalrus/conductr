@@ -5,14 +5,17 @@
 // (https://github.com/herdrdev/herdr-app), changed by Mark Chaimungkalanont, 2026.
 // Licensed under the Apache License, Version 2.0: see LICENSE-APACHE and NOTICE
 // in the folder that holds mods/.
-// What was added is in buttons.js, and every line changed here ends in
-// `// +buttons`: Cancel and Create / Remove buttons in the footer.
+// What was added is in buttons.js and lock.js, and every line changed here
+// ends in `// +buttons` (Cancel and Create / Remove buttons in the footer) or
+// `// +lock` (a Claude session's lock left behind is cleared on Remove;
+// any other lock leaves Enter closing the space and keeping the worktree).
 // `scripts/upstream-diff.sh conductr-worktree` shows exactly what differs from Herdr's.
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
 import { dialogButton } from "./buttons.js"; // +buttons
-import { run, props, closeOverlay, theme, spaces, panes, terminals, exec, home, appHome, readTextFile } from "herdr";
+import { PS_ENV, claudeLock, lockIsStale } from "./lock.js"; // +lock
+import { run, props, closeOverlay, theme, spaces, panes, terminals, exec, home, appHome, readTextFile, notify } from "herdr"; // +lock
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 function place(s, all = panes()) {
@@ -153,6 +156,7 @@ export default class Worktree extends View {
     this.repo = undefined; // undefined: looking, null: not in git
     this.dirty = false;
     this.unpushed = [];
+    this.keep = false; // +lock: a lock stops Remove, so Enter only closes the space
     cx.spawn(async (cx) => {
       try {
         if (this.on) {
@@ -239,6 +243,10 @@ export default class Worktree extends View {
 
   async remove(cx) {
     const s = this.space();
+    if (this.keep) { // +lock
+      if (s?.id) run("space.close", { id: s.id, confirmed: true }); // +lock
+      return ""; // +lock
+    } // +lock
     const status = await git(this.repo.top, ["--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain"], this.on);
     if (!status.ok) return status.err || "git status failed.";
     // git refuses a worktree with submodules unless forced, because their
@@ -254,7 +262,11 @@ export default class Worktree extends View {
     const checkout = list.out.split(/\n\n+/).map((record) => record.split("\n"))
       .find(([path]) => path === `worktree ${this.repo.top}`);
     const lock = checkout?.find((field) => field === "locked" || field.startsWith("locked "));
-    if (lock) return lock === "locked" ? "This worktree is locked." : `This worktree is locked: ${lock.slice(7)}`;
+    const claude = lock ? claudeLock(lock.slice(7)) : null; // +lock
+    if (lock && !claude) { // +lock
+      this.keep = true; // +lock
+      return `${lock === "locked" ? "This worktree is locked." : `This worktree is locked: ${lock.slice(7)}.`} Enter closes the space and keeps the worktree.`; // +lock
+    } // +lock
 
     if (s?.id) {
       const tabs = new Set(s.tabs.map((tab) => tab.id));
@@ -267,6 +279,15 @@ export default class Worktree extends View {
       if (Date.now() >= deadline) return "The space's terminals haven't stopped yet. Press Enter to check again.";
       await cx.sleep(50);
     }
+    if (claude) { // +lock
+      const ps = await exec("env", [...PS_ENV, "ps", "-p", String(claude.pid), "-o", "lstart="], { on: this.on }).catch(() => null); // +lock
+      if (!ps || !lockIsStale(claude, ps)) { // +lock: the space is closed by now; the worktree stays
+        notify({ title: "Space closed, worktree kept", body: `Claude session pid ${claude.pid} still has ${tilde(this.repo.top, this.userHome)} locked.`, level: "warning" }); // +lock
+        return ""; // +lock
+      } // +lock
+      const unlock = await git(this.repo.main, ["worktree", "unlock", this.repo.top], this.on); // +lock
+      if (!unlock.ok) return unlock.err || "git worktree unlock failed."; // +lock
+    } // +lock
     const force = this.dirty || mods.length > 0;
     const r = await git(this.repo.main, ["worktree", "remove", ...(force ? ["--force"] : []), this.repo.top], this.on, 600_000);
     if (!r.ok) return r.err || "git worktree remove failed.";
@@ -381,8 +402,8 @@ export default class Worktree extends View {
       .text_size(13)
       .child(div().font_semibold().text_color(t.foreground).child(title))
       .child(div().text_color(t.muted).child(detail))
-      .when(remove && this.dirty, (el) => el.child(div().text_color(t.blocked).child("It has uncommitted changes: they will be lost.")))
-      .when(remove && this.unpushed.length > 0, (el) => el.child(div().text_color(t.blocked).child(`Submodule ${this.unpushed.join(", ")} has commits that aren't pushed anywhere: they will be lost.`)))
+      .when(remove && !this.keep && this.dirty, (el) => el.child(div().text_color(t.blocked).child("It has uncommitted changes: they will be lost."))) // +lock
+      .when(remove && !this.keep && this.unpushed.length > 0, (el) => el.child(div().text_color(t.blocked).child(`Submodule ${this.unpushed.join(", ")} has commits that aren't pushed anywhere: they will be lost.`))) // +lock
       .when(!remove && !blocked, (el) =>
         el.child(
           Input.new(this.input)
@@ -407,9 +428,9 @@ export default class Worktree extends View {
           .text_color(t.dim)
           .gap(6)
           .when(this.busy, (el) => el.child(div().frames(["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"], 90)))
-          .child(this.busy ? "working…" : blocked ? "esc close" : remove ? "↵ remove · esc cancel" : "↵ create · esc cancel"))
+          .child(this.busy ? "working…" : blocked ? "esc close" : this.keep ? "↵ close space · esc cancel" : remove ? "↵ remove · esc cancel" : "↵ create · esc cancel")) // +lock
           .child(dialogButton(t, "wt-no", blocked ? "Close" : "Cancel", {}, () => this.close())) // +buttons
-          .when(!blocked, (el) => el.child(dialogButton(t, "wt-yes", remove ? "Remove" : "Create", { main: true, danger: remove, disabled: this.busy }, (_e, cx) => this.go(cx)))), // +buttons
+          .when(!blocked, (el) => el.child(dialogButton(t, "wt-yes", this.keep ? "Close space" : remove ? "Remove" : "Create", { main: true, danger: remove && !this.keep, disabled: this.busy }, (_e, cx) => this.go(cx)))), // +buttons +lock
       );
   }
 }

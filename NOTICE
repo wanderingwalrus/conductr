@@ -16,9 +16,14 @@ every changed line in it ends in a `// +tag` comment:
   mods/conductr-spaces/main.js     from the `spaces` mod
   mods/conductr-agents/main.js     from the `agents` mod
   mods/conductr-worktree/main.js   from the `worktree` mod
+  mods/conductr-space-menu/main.js from the `menu` mod: its Space menu only,
+                                   restructured, with the section rows and
+                                   the pull request line's menu added
+                                   (says so at its top; no `// +tag` lines)
   layouts/conductr.json            from the `main` layout: the spaces and
                                    agents blocks show the Conductr mods, and
-                                   a zero-height block runs conductr-renamer
+                                   zero-height blocks run conductr-renamer
+                                   and conductr-resume
 
 The following files include two constants (the avatar color table and the
 leading-emoji pattern) taken unchanged from Herdr App's `spaces` mod:

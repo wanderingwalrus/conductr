@@ -1,6 +1,6 @@
 // Workspace spaces: stable colored avatars, worktrees under their checkout,
 // grouped by machine when more than one is known. After a space's name, the repo
-// its first terminal is in now, only where unusual: branch, ahead/behind. Agent state lives in the agents list, not here. Click to
+// its first terminal is in now, only where unusual: branch, ahead/behind; while an agent in it works, needs you or is done, that instead. Click to
 // switch, right-click for its menu, drag to reorder.
 //
 // MODIFIED COPY of the `spaces` mod shipped with Herdr App 0.1.18
@@ -9,10 +9,12 @@
 // in the folder that holds mods/.
 // What was added is in the files beside this one, and every line changed here
 // ends in a `// +tag`:
-//   +sections   sections-view.js  named sections, their headers and drag targets
+//   +sections   sections-view.js  named sections, their headers and drag targets, the space menu
 //   +icons      tile.js           the repo's own icon, or its directory's letter
 //   +shortcuts  shortcuts.js      the keyboard commands this view answers
 //   +loose      worktrees.js      the layout can leave worktrees where they are dragged
+//   +status     status.js         the space's agent status at the end of its row, in place of ahead/behind
+//   +prs        prs.js            a line under a space for each pull request tracked on it
 // `scripts/upstream-diff.sh conductr-spaces` shows exactly what differs from Herdr's.
 
 import { View, div, svg, image } from "gpui-kit"; // +icons
@@ -22,6 +24,8 @@ import { installSections } from "./sections-view.js"; // +sections
 import { startShortcuts } from "./shortcuts.js"; // +shortcuts
 import { tileOf } from "./tile.js"; // +icons
 import { nestsWorktrees, namesRepo } from "./worktrees.js"; // +loose
+import { statusMark } from "./status.js"; // +status
+import { installPrs } from "./prs.js"; // +prs
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -123,6 +127,7 @@ export default class Spaces extends View {
     cx.timer.every(15000, cx => this.refreshMachines(cx));
     // Refresh only when the refs could have changed (see `due`).
     cx.timer.every(250, (cx) => this.checkNew(cx));
+    this.startPrs(cx); // +prs
   }
 
   checkNew(cx) {
@@ -319,7 +324,7 @@ export default class Spaces extends View {
 
   menu(w) {
     // A popup is as tall as its items; height is only the most.
-    openOverlay({ mod: "menu", kind: "popup", width: 200, height: 260, props: { tab: "space", target: { id: w.id } } });
+    this.spaceMenu(w); // +sections
   }
 
   orderingDue(now) {
@@ -372,7 +377,7 @@ export default class Spaces extends View {
   // The rows, under a header per machine once one isn't this computer.
   grouped(t, collapsed) {
     const rows = this.ordered();
-    const draw = (r) => (collapsed ? this.compact(r, t) : this.row(r, t));
+    const draw = (r) => (collapsed ? this.compact(r, t) : this.withPrs(this.row(r, t), r.w, t)); // +prs
     // Where the active space's row lands among the children this returns: the list scrolls by its direct
     // children, and machine headers, login notes and loading rows count too.
     this.activeAt = -1;
@@ -458,7 +463,7 @@ export default class Spaces extends View {
   // branch goes when the name already says it (a worktree is named after its branch),
   // and master/main go: nearly every space is on one. When the row is full, it
   // and the name both start from their text's width and give way in proportion.
-  gitTail(g, tree, name, t) {
+  gitTail(g, tree, name, t, quiet = false) { // +status: quiet drops the counts, the status mark stands there
     const raw = g.branch ?? "detached";
     const fullName = name.toLowerCase();
     const emoji = EMOJI.exec(name)?.[0];
@@ -479,8 +484,8 @@ export default class Spaces extends View {
       .text_size(11.5)
       .text_color(t.dim)
       .when(Boolean(where), (el) => el.child(div().min_w(0).truncate().child(where)))
-      .when(g.ahead > 0, (el) => el.child(div().flex_none().text_color(t.ansi2).child(`\u2191${g.ahead}`)))
-      .when(g.behind > 0, (el) => el.child(div().flex_none().text_color(t.ansi1).child(`\u2193${g.behind}`)));
+      .when(!quiet && g.ahead > 0, (el) => el.child(div().flex_none().text_color(t.ansi2).child(`\u2191${g.ahead}`))) // +status
+      .when(!quiet && g.behind > 0, (el) => el.child(div().flex_none().text_color(t.ansi1).child(`\u2193${g.behind}`))); // +status
   }
 
   row({ w, i, g, tree, at, sec }, t) { // +sections +icons
@@ -490,6 +495,7 @@ export default class Spaces extends View {
     const color = colors[w.id] ?? "ansi6";
     const fill = color.startsWith("#") ? color : (MARK[color] ?? t[color]);
     const { pic, label } = tileOf(w, at); // +icons
+    const mark = statusMark(w.status, t); // +status
     return v_flex()
       .relative()
       .id(`space-${w.id}`)
@@ -541,7 +547,8 @@ export default class Spaces extends View {
           .when(!tree && Boolean(pic), el => el.child(h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center().child(image(pic).w(14).h(14).flex_none().rounded(3)))) // +icons
           .when(!tree && !pic, el => el.child(h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center().text_size(10.5).font_bold().text_color("#ffffff").child(spaceAvatar(label)))) // +icons
           .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(t.foreground).child(w.name))
-          .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1()),
+          .child(g ? this.gitTail(g, tree, w.name, t, Boolean(mark)) : div().flex_1()) // +status
+          .when(Boolean(mark), el => el.child(mark)), // +status
       );
   }
 
@@ -599,3 +606,4 @@ export default class Spaces extends View {
 }
 
 installSections(Spaces); // +sections
+installPrs(Spaces); // +prs

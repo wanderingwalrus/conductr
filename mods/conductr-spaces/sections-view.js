@@ -43,6 +43,8 @@ class SectionMethods {
   overSection;
   /** @type {string | null | undefined} the section whose header is being dragged */
   movingSection;
+  /** @type {Record<string, string> | undefined} worktree space id -> the main checkout's space it is drawn under */
+  mainOf;
 
   /**
    * Tags each row with its section and puts the rows in section order,
@@ -54,8 +56,14 @@ class SectionMethods {
     const rank = Object.fromEntries(sec.order.map((id, n) => [id, n]));
     /** @type {string | null} */
     let parent = null;
+    /** @type {string | null} */
+    let main = null;
+    this.mainOf = {};
     for (const r of rows) {
-      if (!r.tree) parent = sectionOf(sec, r.w.id);
+      if (!r.tree) {
+        parent = sectionOf(sec, r.w.id);
+        main = r.w.id;
+      } else if (main) this.mainOf[r.w.id] = main;
       r.sec = parent;
     }
     rows.sort((a, b) => rank[a.sec ?? LOOSE] - rank[b.sec ?? LOOSE]);
@@ -238,6 +246,20 @@ class SectionMethods {
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_click(() => this.editSection(null))
       .child(svg("mods/workspace-chrome/folder-plus.svg").size(14));
+  }
+
+  /**
+   * A space's right-click menu. A worktree drawn under its main checkout sits
+   * in that checkout's section, so the menu's section rows move the checkout.
+   * @param {import("herdr").SpaceInfo} w
+   */
+  spaceMenu(w) {
+    const main = this.mainOf?.[w.id] ?? null;
+    // A popup is as tall as its items; height is only the most. Wider when its rows name the checkout.
+    openOverlay({
+      mod: "conductr-space-menu", kind: "popup", width: main ? 320 : 240, height: 420,
+      props: { target: { id: w.id }, main },
+    });
   }
 
   /**

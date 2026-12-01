@@ -67,3 +67,17 @@ export function dirLabel(folder, repoNames, home) {
   if (!folder) return "";
   return repoNames[folder] || (folder === home ? "~" : folder.replace(/\/+$/, "").split("/").pop() ?? "");
 }
+
+/**
+ * The open space on this computer that is at `dir` (where it was made, or
+ * where it is now), so a folder can wear that space's tile. Null: none is.
+ * @template {{ id: string, folder: string, machine?: string | null, tabs?: { id: string }[] }} S
+ * @param {string} dir
+ * @param {S[]} spaces
+ * @param {{ tab: string, cwd: string | null }[]} panes
+ * @returns {S | null}
+ */
+export function spaceAt(dir, spaces, panes) {
+  const local = spaces.filter((s) => !s.machine);
+  return local.find((s) => s.folder === dir) ?? local.find((s) => placeOf(s, panes) === dir) ?? null;
+}

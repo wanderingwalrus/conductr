@@ -77,10 +77,29 @@ export function withTask(argv, key, task) {
  * @returns {{ model?: string, effort?: string }}
  */
 export function modelOf(argv) {
-  const line = (argv ?? []).join(" ");
-  const model = /(?:^|\s)(?:--model|-m)(?:=|\s+)["']?([\w./:[\]-]+)/.exec(line)?.[1];
-  const effort = /(?:^|\s)--effort(?:=|\s+)["']?([\w-]+)/.exec(line)?.[1]
-    ?? /model_reasoning_effort=\\?["']?([\w-]+)/.exec(line)?.[1];
+  const words = (argv ?? []).filter((w) => typeof w === "string");
+  // A shell's command line is one word: read the flags out of that text.
+  const script = /(?:^|\/)(?:sh|bash|zsh|dash|ksh|fish)$/.test(words[0] ?? "") ? words.findIndex((w) => /^-[a-z]*c$/.test(w)) : -1;
+  if (script > 0) {
+    const line = words[script + 1] ?? "";
+    const model = /(?:^|\s)(?:--model|-m)(?:=|\s+)["']?([\w./:[\]-]+)/.exec(line)?.[1];
+    const effort = /(?:^|\s)--effort(?:=|\s+)["']?([\w-]+)/.exec(line)?.[1]
+      ?? /model_reasoning_effort=\\?["']?([\w-]+)/.exec(line)?.[1];
+    return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
+  }
+  // Otherwise a flag is a word of its own: the first message is one word too,
+  // and may well talk about `--model`.
+  /** @type {string | undefined} */
+  let model;
+  /** @type {string | undefined} */
+  let effort;
+  for (let i = 1; i < words.length; i++) {
+    const [, name, joined] = /^(--model|-m|--effort)(?:=(.*))?$/.exec(words[i]) ?? [];
+    const value = name ? joined ?? words[i + 1] ?? "" : "";
+    if (name === "--effort") effort ??= /^[\w-]+$/.exec(value)?.[0];
+    else if (name) model ??= /^[\w./:[\]-]+$/.exec(value)?.[0];
+    else effort ??= /^model_reasoning_effort=["']?([\w-]+)["']?$/.exec(words[i])?.[1];
+  }
   return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
 }
 
