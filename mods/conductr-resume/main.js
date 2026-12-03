@@ -1,11 +1,12 @@
 // @ts-check
 // Claude Resume: after a reboot, starts each Claude session again in the pane
-// it was in. Herdr gives those panes back as plain shells. It has nothing to
+// it was in, when herdr-core doesn't (claude-hook.sh asks the core to; see
+// plan.js). Herdr gives those panes back as plain shells. It has nothing to
 // show: put it in a layout as a block of size 0. What it does and why: plan.js.
 
 import { View, div } from "gpui-kit";
-import { checking, hc, home, notify, readTextFile, terminals } from "herdr";
-import { LABEL, carryFlags, parseSessionFile, plan, resumeCommand } from "./plan.js";
+import { checking, exec, hc, home, notify, readTextFile, terminals } from "herdr";
+import { LABEL, MARK, carryFlags, claudeDir, parseSessionFile, plan, resumeCommand } from "./plan.js";
 
 const MOD_DIR = "conductr-resume";
 const EVERY_MS = 5000;
@@ -29,6 +30,8 @@ export default class ClaudeResume extends View {
   procs = new Map();
   /** A sync is running: the next tick waits for it. */
   busy = false;
+  /** @type {string | null} the folder Claude keeps its files in, once asked for */
+  claude = null;
 
   /** @param {unknown} _props @param {import("gpui-kit").Context} cx */
   init(_props, cx) {
@@ -52,12 +55,25 @@ export default class ClaudeResume extends View {
     });
   }
 
-  /** When the running herdr-core started, in unix seconds, or null when it can't be told. */
+  /** When the running herdr-core started (unix seconds) and how long it has been up (seconds), or null when it can't be told. */
   async coreStart() {
     const r = await hc(["server", "status", "--json"]);
     const status = r.code === 0 ? parseJson(r.stdout) : null;
     const up = status && typeof status === "object" ? /** @type {Record<string, unknown>} */ (status).uptime_ms : null;
-    return typeof up === "number" && up >= 0 ? (Date.now() - up) / 1000 : null;
+    return typeof up === "number" && up >= 0 ? { start: (Date.now() - up) / 1000, up: up / 1000 } : null;
+  }
+
+  /** Claude's own folder: `CLAUDE_CONFIG_DIR` from the person's environment, as claude-hook.sh reads it. */
+  async claudeDir() {
+    if (this.claude !== null) return this.claude;
+    let said = "";
+    try {
+      const r = await exec("sh", ["-c", 'printf %s "${CLAUDE_CONFIG_DIR:-}"']);
+      if (r.code === 0) said = r.stdout;
+    } catch (e) {
+      log(e); // no sh: the usual folder it is
+    }
+    return (this.claude = claudeDir(said, home()));
   }
 
   /**
@@ -93,7 +109,7 @@ export default class ClaudeResume extends View {
   async sessionOf(address) {
     const { pid, argv } = await this.procOf(address);
     if (pid === null) return null;
-    const s = parseSessionFile(await readTextFile(`${home()}/.claude/sessions/${pid}.json`));
+    const s = parseSessionFile(await readTextFile(`${await this.claudeDir()}/sessions/${pid}.json`));
     return s && { ...s, flags: carryFlags(argv) };
   }
 
@@ -118,14 +134,17 @@ export default class ClaudeResume extends View {
     const terms = terminals()
       .filter((t) => live.has(t.address))
       .map((t) => {
-        const label = t.labels && typeof t.labels === "object" ? t.labels[LABEL] : null;
+        const labels = t.labels && typeof t.labels === "object" ? t.labels : {};
+        const label = labels[LABEL];
+        const mark = labels[MARK];
         return {
           address: t.address,
           running: t.program?.key === "claude" ? "claude" : t.program?.shell === true ? "shell" : "other",
           label: typeof label === "string" ? label : null,
+          mark: typeof mark === "string" ? mark : null,
         };
       });
-    const todo = plan(terms, sessions, core);
+    const todo = plan(terms, sessions, core.start, core.up);
 
     for (const { address, value } of todo.label) await this.setLabel(address, value);
     let resumed = 0;
@@ -134,7 +153,10 @@ export default class ClaudeResume extends View {
       if (sent.code === 0) resumed++;
       else log(`resume in ${r.address} failed: ${sent.stderr.trim()}`);
     }
-    for (const address of todo.clear) await this.setLabel(address, "");
+    for (const address of todo.clear) {
+      await this.setLabel(address, "");
+      await this.setLabel(address, "", MARK);
+    }
     if (todo.resume.length) {
       console.log(`${MOD_DIR}: resumed ${resumed} of ${todo.resume.length}`);
       notify(
@@ -145,9 +167,9 @@ export default class ClaudeResume extends View {
     }
   }
 
-  /** @param {string} address @param {string} value "" removes the label */
-  async setLabel(address, value) {
-    const r = await hc(["label", address, `${LABEL}=${value}`]);
+  /** @param {string} address @param {string} value "" removes the label @param {string} [key] */
+  async setLabel(address, value, key = LABEL) {
+    const r = await hc(["label", address, `${key}=${value}`]);
     if (r.code !== 0) log(`label ${address}: ${r.stderr.trim()}`);
   }
 

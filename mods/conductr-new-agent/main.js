@@ -178,8 +178,8 @@ export default class NewAgent extends View {
     const from = focused()?.terminal ?? panes().find((p) => p.tab === tab && p.focused)?.terminal ?? null;
     const fromKey = panes().find((p) => p.terminal === from)?.program.key ?? "";
     this.text = TextareaState.new({ placeholder: "What should it do? (optional)", rows: 6 });
-    // Whichever enter the textarea submits on, shift-enter stays a new line.
-    this.text.on("submit", (e, cx) => (e?.shift ? this.text.replace("\n") : this.start(cx)));
+    // The textarea puts in shift-enter's new line itself and still sends submit: ignore that one.
+    this.text.on("submit", (e, cx) => { if (!e?.shift) this.start(cx); });
     this.text.on("change", (_e, cx) => { this.check(cx); cx.notify(); });
     this.find = InputState.new({ placeholder: "filter models" });
     this.find.on("change", (_e, cx) => { this.filter = this.find.value().toLowerCase(); cx.notify(); });

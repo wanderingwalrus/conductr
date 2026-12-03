@@ -7,6 +7,13 @@
 // core label, stamped with when that core started. A label from an older core
 // on a terminal that is now only a shell is a session the reboot took: resume
 // it. A label from this core on a shell is a session you quit: forget it.
+//
+// herdr-core 0.1.23 can restart a program itself, when the program tells it
+// how. claude-hook.sh tells it for each Claude and marks the terminal (MARK).
+// So nothing is typed into a shell until the core has had time to bring
+// Claude back itself: a little time for any terminal, longer for a marked
+// one. A shell still bare after that is one the core didn't restart (opened
+// before 0.1.23, no hook, or its restart failed), and is resumed here.
 
 import { UUID, isCwd, parseClaudeSession } from "./lib/claude-session.js";
 
@@ -16,6 +23,19 @@ import { UUID, isCwd, parseClaudeSession } from "./lib/claude-session.js";
  * as `<core>:<session id>:<folder>`, with no flags.
  */
 export const LABEL = "claude.resume";
+
+/** The label claude-hook.sh sets: the session id the core was told how to resume. */
+export const MARK = "claude.resume.core";
+
+/**
+ * How long after the core starts a bare shell is left alone, in seconds: the
+ * core may be about to start Claude there. A mark can be missing though the
+ * core has a report (the mark is forgotten when Claude is suspended), so an
+ * unmarked terminal waits too.
+ */
+export const SETTLE_S = 20;
+/** The same for a marked terminal, where the core is expected to: typing is the last resort. */
+export const MARKED_SETTLE_S = 90;
 
 /** Core start times are worked out from its uptime, so they drift a little between reads. */
 const SAME_CORE_S = 60;
@@ -34,11 +54,12 @@ const CONTROL = /[\x00-\x1F\x7F]/;
  * @property {string} address
  * @property {"claude" | "shell" | "other"} running what its foreground program is now
  * @property {string | null} label its LABEL value, if any
+ * @property {string | null} [mark] its MARK value, if any
  */
 /**
  * @typedef {object} Plan
  * @property {{ address: string, value: string }[]} label labels to write
- * @property {string[]} clear terminals whose label goes
+ * @property {string[]} clear terminals whose label (and mark) goes
  * @property {({ address: string } & Session)[]} resume terminals to start Claude in again
  */
 
@@ -158,9 +179,10 @@ const sameFlags = (a, b) => a.length === b.length && a.every((w, i) => w === b[i
  * @param {Term[]} terms local terminals
  * @param {Map<string, Session>} sessions terminal address -> the Claude session running there
  * @param {number} core when the running core started, unix seconds
+ * @param {number} up how long that core has been up, seconds
  * @returns {Plan}
  */
-export function plan(terms, sessions, core) {
+export function plan(terms, sessions, core, up) {
   /** @type {Plan} */
   const out = { label: [], clear: [], resume: [] };
   for (const t of terms) {
@@ -177,9 +199,11 @@ export function plan(terms, sessions, core) {
     if (t.running !== "shell") continue;
     if (t.label !== null && !saved) out.clear.push(t.address);
     else if (saved && saved.core < core - SAME_CORE_S) {
+      // Any mark counts: after /clear it names a newer session than the label for a few seconds.
+      if (!(up >= (t.mark ? MARKED_SETTLE_S : SETTLE_S))) continue;
       out.resume.push({ address: t.address, session: saved.session, cwd: saved.cwd, flags: saved.flags });
       out.clear.push(t.address); // once: a resumed Claude labels itself again
-    } else if (saved) out.clear.push(t.address);
+    } else if (saved || t.mark) out.clear.push(t.address); // a session you quit, or a mark left with no label
   }
   return out;
 }
@@ -196,3 +220,14 @@ export const resumeCommand = (s) => {
   const flags = s.flags.map((w) => (/^[\w@%+=:,./-]+$/.test(w) ? w : quote(w)));
   return ["cd", quote(s.cwd), "&&", "claude", ...flags, "--resume", s.session].join(" ");
 };
+
+/**
+ * The folder Claude keeps its files in: what `CLAUDE_CONFIG_DIR` says when
+ * that is a usable absolute path, else `<home>/.claude`.
+ * @param {unknown} configDir the variable's value, as a command printed it
+ * @param {string} home
+ */
+export function claudeDir(configDir, home) {
+  const dir = typeof configDir === "string" ? configDir.replace(/\n$/, "") : "";
+  return isCwd(dir) ? dir.replace(/\/+$/, "") || "/" : `${home}/.claude`;
+}

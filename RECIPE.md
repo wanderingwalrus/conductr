@@ -153,14 +153,40 @@ it to each space's row (above); Herdr's own shows it only in its narrow rail.
 **Resuming Claude after a reboot** (`conductr-resume`)
 
 - Herdr's core keeps terminals across an app restart, but a reboot ends it
-  and each pane comes back as a plain shell. Every 5 seconds, while Claude
+  and each pane comes back as a plain shell.
+- With herdr-core 0.1.23 or newer the core restarts Claude itself. A Claude
+  Code SessionStart hook, `mods/conductr-resume/claude-hook.sh`, runs when a
+  session starts, is resumed or is cleared, and sends the core an OSC 7577
+  resume report for that Claude: `claude <flags> --resume <id>`, in its
+  folder. It writes the report to Claude's own terminal, signed with the
+  token the core puts in each terminal (`OSC7577_TOKEN`), and labels the
+  terminal `claude.resume.core=<id>`. The core keeps the report while that
+  Claude runs, drops it when Claude quits, and starts it when the terminal is
+  lost. Its Claude is its nearest parent process with a session file
+  (`<Claude's folder>/sessions/<pid>.json`); that file must be interactive
+  and name the session the hook was given, and that process must be the
+  terminal's foreground program (`hc get`, read with `jq`, asked again for a
+  few seconds after a start), so a `claude -p` that a Claude runs as a tool
+  changes nothing. Without `jq` the foreground isn't checked and no flags
+  are carried. Outside a herdr-core terminal it does nothing, and it always
+  exits 0. Add it to `~/.claude/settings.json`:
+  `"hooks": { "SessionStart": [{ "hooks": [{ "type": "command", "command":
+  "sh '<herdr app folder>/mods/conductr-resume/claude-hook.sh'", "timeout": 10 }] }] }`.
+- The rest is the fallback, for terminals the core didn't restart (opened
+  before 0.1.23, no hook, or its restart failed). Every 5 seconds, while Claude
   runs in a local terminal, its session id, folder and start flags are
   written on the terminal as the label `claude.resume`, stamped with when
   that core started (`hc server status`).
-- A terminal that is now a bare shell and carries a label from an older core
+- A terminal that is still a bare shell once the core has been up 20
+  seconds (90 when it carries a `claude.resume.core` label: the core is
+  expected to restart that one) and carries a label from an older core
   gets `cd '<folder>' && claude <flags> --resume <id>` sent to it, once, and
   a notification counts them. A label from this core on a shell is a
-  session you quit: it is cleared.
+  session you quit: it is cleared, and so is `claude.resume.core`, also when
+  it is left on a shell with no label. Waiting first is what keeps Claude
+  from being started twice: by then a Claude the core restarted is running,
+  and only a bare shell is typed into. Session files are read from
+  `CLAUDE_CONFIG_DIR` when your environment sets it, else `~/.claude`.
 - Flags carried are the ones `claude --help` lists and that still make sense
   (`--model`, `--effort`, `--permission-mode`, `--dangerously-skip-permissions`,
   `--add-dir`…). The first message, flags that pick a session, and any flag
