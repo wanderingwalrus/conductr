@@ -102,8 +102,8 @@ it to each space's row (above); Herdr's own shows it only in its narrow rail.
   "Above / Below the loose spaces" dropdown, Cancel and Create. The current
   space goes into the new section.
 - Click a header to fold or unfold it. Right-click it for the same dialog
-  with Delete and Save, and an "Order" choice: "As dragged" (the default) or
-  "By agent". Deleting a section puts its spaces back in none. Right-click
+  with Delete and Save, and an "Order" choice: "As dragged" (a section's
+  default) or "By agent" (the default for the spaces in no section). Deleting a section puts its spaces back in none. Right-click
   the "Spaces" header (or the "Spaces" title, which is all there is before
   the first section) for the dialog with only the order.
 - "By agent" draws a section's spaces by what their agents last did: first
@@ -328,7 +328,7 @@ the space and keeps the worktree.
 
 ## Built from
 
-- `layouts/conductr.json`: Herdr's `main` layout (0.1.20). The four sidebar
+- `layouts/conductr.json`: Herdr's `main` layout (0.1.21). The four sidebar
   blocks show `conductr-side` where Herdr's show `sheet-side` (props
   `{ part: "top" | "spaces" | "agents" | "foot" }`), a block of 0px in the
   sidebar column runs `conductr-renamer`, and another `conductr-resume`.
@@ -359,7 +359,7 @@ the space and keeps the worktree.
   (`app/icon.png`, an apple touch icon, a sized icon, an iOS app icon, a
   favicon, a logo) and copies it into `mods/conductr-side/space-icons/`:
   an SVG as it is, anything else as a 64px PNG with `sips`.
-- `mods/conductr-worktree`: Herdr's `worktree` mod (0.1.20), changed on lines
+- `mods/conductr-worktree`: Herdr's `worktree` mod (0.1.21), changed on lines
   ending `// +buttons` or `// +lock`. Added: `buttons.js`, `lock.js`.
 - `mods/conductr-section`: the section dialog. props `{ section }` to edit
   one, `{ space }` for a new one holding that space.
@@ -426,7 +426,7 @@ the space and keeps the worktree.
   `TREE_ROW` and `prHeight` with it, or sorted rows overlap.
 
 - The two cloned mods do not get Herdr's updates. They were cloned at
-  0.1.20; on a much newer Herdr, rebuild them from its shipped mods and put
+  0.1.21; on a much newer Herdr, rebuild them from its shipped mods and put
   the tagged lines back. It needs Herdr App 0.1.19 or newer (layout options,
   `agents()[].since`).
 - The mods name each other (`conductr-section`, `conductr-worktree`,

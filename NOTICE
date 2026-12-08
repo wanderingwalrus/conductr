@@ -10,7 +10,7 @@ Herdr App  (https://github.com/herdrdev/herdr-app)
 Licensed under the Apache License, Version 2.0 (see LICENSE-APACHE).
 
 The following files are modified copies of files shipped with Herdr App
-0.1.20 (defaults/; the space menu's from 0.1.18). Each changed mod file says
+0.1.21 (defaults/; the space menu's from 0.1.18). Each changed mod file says
 at its top that it was changed, and every changed line in it ends in a
 `// +tag` comment:
 

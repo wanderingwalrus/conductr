@@ -3,7 +3,7 @@
 // its first terminal is in now, only where unusual: branch, ahead/behind. Agent state lives in the agents list, not here. Click to
 // switch, right-click for its menu, drag to reorder.
 //
-// MODIFIED COPY of spaces.js in the `sheet-side` mod shipped with Herdr App 0.1.20
+// MODIFIED COPY of spaces.js in the `sheet-side` mod shipped with Herdr App 0.1.21
 // (https://github.com/herdrdev/herdr-app), changed by Mark Chaimungkalanont, 2026.
 // Licensed under the Apache License, Version 2.0: see LICENSE-APACHE and NOTICE
 // in the folder that holds mods/.

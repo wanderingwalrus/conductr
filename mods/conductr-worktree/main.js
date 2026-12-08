@@ -1,7 +1,7 @@
 // Worktree dialog: { space, action: "new" | "open" | "remove" } or
 // { folder, machine } for a repo without a space; optional { branch, tab, argv }.
 //
-// MODIFIED COPY of the `worktree` mod shipped with Herdr App 0.1.20
+// MODIFIED COPY of the `worktree` mod shipped with Herdr App 0.1.21
 // (https://github.com/herdrdev/herdr-app), changed by Mark Chaimungkalanont, 2026.
 // Licensed under the Apache License, Version 2.0: see LICENSE-APACHE and NOTICE
 // in the folder that holds mods/.

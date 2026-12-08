@@ -17,7 +17,8 @@ level.
   Right-click a space to move it to a section from its menu.
   Right-click a header to have its spaces order themselves by agent: the
   ones that need you on top, then whichever changed last, each sliding to
-  its place.
+  its place. The spaces in no section start out that way; right-click
+  "Spaces" for "As dragged".
 - **Pull requests under each space.** A space lists its branch's pull
   request and any its agents add: number, open / draft / merged / closed, and one mark for
   the worst thing still in the way (✗ CI failing, ○ nobody has looked, 💬 3
@@ -141,7 +142,7 @@ For the done sound, copy `sounds/choo-choo-steam.mp3` into
 
 ## Good to know
 
-- Built on Herdr App 0.1.20, and needs 0.1.19 or newer. Two of the mods are
+- Built on Herdr App 0.1.21, and needs 0.1.19 or newer. Two of the mods are
   copies of Herdr's own (`sheet-side`, the sidebar, and `worktree`) and do
   not get Herdr's updates.
 - Settings › Look has Conductr's own choices while its layout is in use:
@@ -163,6 +164,13 @@ For the done sound, copy `sounds/choo-choo-steam.mp3` into
 what each mod is built from, and how to check it works.
 
 ## What's new
+
+**9 December 2026**
+
+- The spaces in no section are ordered by agent unless you choose "As
+  dragged" (right-click "Spaces"). Named sections stay as dragged.
+- Checked against Herdr 0.1.21: the dot on the Settings button also shows
+  for an update that is available but not downloaded.
 
 **8 December 2026**
 

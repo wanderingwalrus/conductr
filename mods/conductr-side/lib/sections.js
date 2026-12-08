@@ -5,7 +5,7 @@
 // new ones, so the views only read, change and store.
 //
 // Stored as { list: [{ id, name } | { id: LOOSE }], of: { spaceId: sectionId },
-// folded: [sectionId], recent?: [sectionId], sort?: { sectionId | LOOSE: "agent" } }
+// folded: [sectionId], recent?: [sectionId], sort?: { sectionId: "agent", LOOSE: "manual" } }
 // (once `last?: sectionId` in place of `recent`). The LOOSE entry marks where the spaces in no section
 // sit among the sections; a list without it puts them last.
 
@@ -36,7 +36,7 @@ const usedLast = (recent, id) => [id, ...recent.filter((x) => x !== id)].slice(0
  * @property {Record<string, string>} of   space id -> section id
  * @property {string[]} folded  ids of the folded sections
  * @property {string[]} recent  the sections spaces were last put in, newest first: at most MOVES_LISTED, all existing
- * @property {Record<string, "agent">} sort  the sections (LOOSE too) not in the order dragged
+ * @property {Record<string, Sort>} sort  the sections (LOOSE too) not ordered as they are by default (`defaultSort`)
  */
 
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
@@ -68,12 +68,22 @@ export function parseSections(raw) {
   const folded = (Array.isArray(stored.folded) ? stored.folded : []).filter((id) => typeof id === "string");
   const used = Array.isArray(stored.recent) ? stored.recent : [stored.last];
   const recent = [...new Set(list.map((s) => s.id).filter((id) => used.includes(id)).sort((x, y) => used.indexOf(x) - used.indexOf(y)))].slice(0, MOVES_LISTED);
-  /** @type {Record<string, "agent">} */
+  /** @type {Record<string, Sort>} */
   const sort = {};
   for (const [id, how] of Object.entries(isRecord(stored.sort) ? stored.sort : {})) {
-    if (how === "agent" && order.includes(id)) sort[id] = how;
+    if ((how === "agent" || how === "manual") && how !== defaultSort(id) && order.includes(id)) sort[id] = how;
   }
   return { list, order, of, folded, recent, sort };
+}
+
+/**
+ * The order of a section nobody has chosen one for: the spaces in no section
+ * follow their agents, a named section stays as dragged.
+ * @param {string} id a section's, or LOOSE
+ * @returns {Sort}
+ */
+export function defaultSort(id) {
+  return id === LOOSE ? "agent" : "manual";
 }
 
 /**
@@ -82,7 +92,7 @@ export function parseSections(raw) {
  * @returns {Sort}
  */
 export function sortOf(sec, id) {
-  return sec.sort[id] === "agent" ? "agent" : "manual";
+  return sec.sort[id] ?? defaultSort(id);
 }
 
 /**
@@ -91,7 +101,7 @@ export function sortOf(sec, id) {
  */
 export function setSort(sec, id, sort) {
   const rest = Object.fromEntries(Object.entries(sec.sort).filter(([x]) => x !== id));
-  return { ...sec, sort: sort === "agent" && sec.order.includes(id) ? { ...rest, [id]: sort } : rest };
+  return { ...sec, sort: sort !== defaultSort(id) && sec.order.includes(id) ? { ...rest, [id]: sort } : rest };
 }
 
 /**

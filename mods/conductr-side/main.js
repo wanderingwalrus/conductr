@@ -1,4 +1,4 @@
-// MODIFIED COPY of main.js in the `sheet-side` mod shipped with Herdr App 0.1.20
+// MODIFIED COPY of main.js in the `sheet-side` mod shipped with Herdr App 0.1.21
 // (https://github.com/herdrdev/herdr-app), changed by Mark Chaimungkalanont, 2026.
 // Licensed under the Apache License, Version 2.0: see LICENSE-APACHE and NOTICE
 // in the folder that holds mods/.
@@ -81,8 +81,9 @@ export default class SheetSide extends View {
     const label = machine ?? "This computer";
     const openMachines = () => openOverlay({ mod: "conductr-side", kind: "popup", width: 220, height: 320,
       props: { menu: "machines" } });
+    const { app, mode } = updates();
     const settings = this.button(t, "sheet-settings", "settings", "Settings", () => run("app.settings"))
-      .relative().when(Boolean(updates().app.ready), el => el.child(div().absolute().top(3).right(3).size(5).rounded_full().bg(t.accent)));
+      .relative().when(Boolean(app.ready || (app.available && !(mode === "auto" && app.downloading))), el => el.child(div().absolute().top(3).right(3).size(5).rounded_full().bg(t.accent)));
     if (narrow) return h_flex().size_full().items_center().justify_center()
       .child(this.button(t, "sheet-machines", machine ? "server" : "monitor", label, openMachines).w(22))
       .child(settings.w(22));
