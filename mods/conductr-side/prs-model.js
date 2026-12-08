@@ -42,6 +42,9 @@ export const SPACE_LABEL = "herdr.space";
  * @property {Stage | null} stage  the one thing the line shows about it (null: merged, closed or unknown)
  * @property {boolean} conflicts
  * @property {number} updated  when it last changed (ms since 1970); 0: not known
+ * @property {boolean | null} mine  whoever is looking wrote it; null: the source doesn't say
+ * @property {string} author       who wrote it, "" when not known
+ * @property {boolean} reviewing   it is open, someone else's, and whoever is looking is asked to review it
  * @property {boolean} missing
  */
 
@@ -79,7 +82,7 @@ export function missingStatus(ref) {
   return {
     ref, number: Number(/(\d+)$/.exec(ref)?.[1] ?? 0), bitbucket: ref.startsWith("https://bitbucket.org/"), title: "",
     state: "open", checks: "none", unanswered: 0, approved: false, changes: false, reviewed: false, queued: false,
-    stage: null, conflicts: false, updated: 0, missing: true,
+    stage: null, conflicts: false, updated: 0, mine: null, author: "", reviewing: false, missing: true,
   };
 }
 
@@ -189,22 +192,26 @@ export function rowsByRef(text) {
 
 /**
  * The refs worth asking about again: a merged PR never changes, so what is
- * known about it stands.
+ * known about it stands, once that says who wrote it (an answer kept from
+ * before lines told mine from others' doesn't).
  * @param {string[]} refs @param {Map<string, PrStatus>} statuses
  * @returns {string[]}
  */
 export function toAsk(refs, statuses) {
-  return refs.filter((ref) => statuses.get(ref)?.state !== "merged");
+  return refs.filter((ref) => statuses.get(ref)?.state !== "merged" || !statuses.get(ref)?.author);
 }
 
 /**
  * Each ref's status from a status answer: a JSON list of rows
  * { url, found, title, state: "OPEN" | "DRAFT" | "MERGED" | "CLOSED", decision,
  *   passed, failed: string[], pending, unanswered, approvals, reviewed, queued,
- *   reviewers: { name: state }, conflicts, updated: an ISO date }.
+ *   reviewers: { name: state }, conflicts, updated: an ISO date,
+ *   author, mine, reviewing }.
  * A ref it says nothing usable about is missing. Without `approvals`, GitHub's
  * own review decision says whether it's approved; without `reviewed`, it
- * counts as reviewed; without `updated`, when it changed isn't known.
+ * counts as reviewed; without `updated`, when it changed isn't known; without
+ * `mine`, lines aren't told apart (`mine`: whoever runs the command wrote it;
+ * `reviewing`: they are asked to review it).
  * @param {string} stdout @param {string[]} refs
  * @returns {Map<string, PrStatus>}
  */
@@ -230,6 +237,7 @@ export function parseStatuses(stdout, refs) {
     const unanswered = live ? count(item.unanswered) : 0;
     const reviewed = item.reviewed !== false;
     const queued = live && item.queued === true;
+    const mine = typeof item.mine === "boolean" ? item.mine : null;
     out.set(ref, {
       ...base,
       title: typeof item.title === "string" ? item.title : "",
@@ -243,6 +251,9 @@ export function parseStatuses(stdout, refs) {
       stage: live ? stageOf({ failing: checks === "fail", queued, reviewed, unanswered, approved }) : null,
       conflicts: live && item.conflicts === true,
       updated: when(item.updated),
+      mine,
+      author: typeof item.author === "string" ? item.author.replace(/[\x00-\x1F\x7F]/g, "").trim() : "",
+      reviewing: live && mine === false && item.reviewing === true,
       missing: false,
     });
   }
@@ -268,8 +279,37 @@ export function stageOf({ failing, queued, reviewed, unanswered, approved }) {
 const STATES = /** @type {const} */ (["open", "draft", "merged", "closed"]);
 const STAGES = /** @type {const} */ (["ci", "unreviewed", "comments", "unapproved", "ready", "queued"]);
 
+/** An author's name on a line is cut to this. */
+const AUTHOR_MOST = 10;
+
 /**
- * A space's PRs in the order shown: open, draft, merged, closed; within a
+ * Who wrote a PR, short enough for its line: a login, or the first word of a
+ * full name (Bitbucket gives those). "" when not known.
+ * @param {string} author
+ */
+export function authorShort(author) {
+  const first = author.trim().split(/\s+/)[0] ?? "";
+  return first.length > AUTHOR_MOST ? `${first.slice(0, AUTHOR_MOST - 1)}…` : first;
+}
+
+/**
+ * Whether a PR waits on whoever is looking. Someone else's: they are asked to
+ * review it. Their own, while open or draft: a check is failing, it has
+ * conflicts, changes were asked for, a thread is unanswered, or it is approved
+ * and ready to merge. Waiting on reviewers or the merge queue is not.
+ * @param {PrStatus} pr
+ */
+export function needsMe(pr) {
+  if (pr.missing) return false;
+  if (pr.reviewing) return true;
+  if (pr.mine !== true || (pr.state !== "open" && pr.state !== "draft")) return false;
+  return pr.conflicts || pr.changes || pr.stage === "ci" || pr.stage === "comments" || pr.stage === "ready";
+}
+
+/**
+ * A space's PRs in the order shown: the open ones whoever is looking wrote,
+ * then the open ones they are asked to review, then the rest, their own
+ * first. Within each: open, draft, merged, closed; within a
  * state by stage, worst first; then the one changed last first. Ties stay in
  * the order added. A PR nothing is known about yet comes last.
  * @param {string[]} refs in the order added
@@ -280,14 +320,16 @@ export function inOrder(refs, statuses) {
   /** @param {string} ref */
   const rank = (ref) => {
     const pr = statuses.get(ref);
-    if (!pr || pr.missing) return [STATES.length, 0, 0];
-    return [STATES.indexOf(pr.state), pr.stage ? STAGES.indexOf(pr.stage) : STAGES.length, -pr.updated];
+    if (!pr || pr.missing) return [4, STATES.length, 0, 0];
+    // A source that doesn't say whose it is sorts with their own.
+    const group = pr.state === "open" ? (pr.mine !== false ? 0 : pr.reviewing ? 1 : 3) : pr.mine !== false ? 2 : 3;
+    return [group, STATES.indexOf(pr.state), pr.stage ? STAGES.indexOf(pr.stage) : STAGES.length, -pr.updated];
   };
   const ranks = new Map(refs.map((ref) => [ref, rank(ref)]));
   /** @param {string} a @param {string} b */
   const byRank = (a, b) => {
     const [x, y] = [ranks.get(a) ?? [], ranks.get(b) ?? []];
-    return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
+    return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] || x[3] - y[3];
   };
   return [...refs].sort(byRank);
 }

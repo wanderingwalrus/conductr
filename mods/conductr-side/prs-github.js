@@ -7,6 +7,7 @@
 /** Everything a line needs about one PR, in one request. */
 export const GH_QUERY = `
 query($owner:String!,$name:String!,$number:Int!){
+  viewer{login}
   repository(owner:$owner,name:$name){
     pullRequest(number:$number){
       title state isDraft reviewDecision mergeable updatedAt author{login}
@@ -116,9 +117,12 @@ export function githubRow(ref, stdout) {
   } catch {
     // Not JSON (gh failed after all): nothing is known.
   }
-  const pr = rec(rec(rec(rec(body).data).repository).pullRequest);
+  const data = rec(rec(body).data);
+  const pr = rec(rec(data.repository).pullRequest);
   if (typeof pr.state !== "string") return notFound(ref);
   const author = login(pr.author);
+  // The account that asked: null when the answer doesn't say.
+  const me = typeof rec(data.viewer).login === "string" ? String(rec(data.viewer).login) : null;
 
   const threads = nodes(pr.reviewThreads);
   const speakers = (/** @type {Record<string, unknown>} */ thread) => nodes(thread.comments).map((c) => login(c.author));
@@ -167,5 +171,7 @@ export function githubRow(ref, stdout) {
     approvals: Object.values(reviewers).filter((state) => state === "approved").length,
     reviewed,
     queued: rec(pr.mergeQueueEntry).state !== undefined,
+    author,
+    ...(me ? { mine: author === me, reviewing: reviewers[me] === "requested" } : {}),
   };
 }

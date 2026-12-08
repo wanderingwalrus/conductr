@@ -1,7 +1,7 @@
 // @ts-check
-// Keyboard commands the Spaces view answers (keys.json: "conductr-spaces.<command>").
+// Keyboard commands the spaces list answers (keys.json: "conductr-side.<command>").
 // They live here because a mod command only reaches a mod that is on screen,
-// and the Spaces list always is.
+// and the spaces list always is.
 //
 //   archive        put the current space away
 //   same-agent     a new tab here, running this tab's agent
@@ -12,6 +12,9 @@ import { focused, knownAgents, nextCommand, notify, openOverlay, panes, run, sha
 import { LAST_KEY, launchArgv, modelOf, parseLast } from "./lib/agent-flags.js";
 
 /** @typedef {import("herdr").SpaceInfo} SpaceInfo */
+
+/** This mod's name, as the app log shows it. */
+const MOD_DIR = "conductr-side";
 
 const activeSpace = () => spaces().find((s) => s.active) ?? null;
 
@@ -92,7 +95,7 @@ async function newSpace() {
  * Answers the commands for as long as the view lives. A command that fails
  * says so and the next one still runs.
  * @param {import("gpui-kit").Context} cx
- * @param {{ isWorktree: (space: SpaceInfo) => boolean }} view what the commands ask of the Spaces view
+ * @param {{ isWorktree: (space: SpaceInfo) => boolean }} view what the commands ask of the spaces list
  */
 export function startShortcuts(cx, { isWorktree }) {
   /** @type {Record<string, () => void | Promise<void>>} */
@@ -109,7 +112,7 @@ export function startShortcuts(cx, { isWorktree }) {
         await commands[name]?.();
       } catch (e) {
         const why = e instanceof Error ? e.message : String(e);
-        console.log(`conductr-spaces: ${name} failed: ${why}`);
+        console.log(`${MOD_DIR}: ${name} failed: ${why}`);
         notify({ title: `Couldn't run ${name}`, body: why, level: "error" });
       }
     }

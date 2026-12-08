@@ -7,17 +7,18 @@
 // Click one to open it, right-click for a menu that stops tracking it, or all
 // of the space's. A space's branch's own PR is found and added without being
 // asked for; one taken off stays off.
-// main.js is Herdr's own spaces mod; this file is what was added, installed
-// onto its view. What a PR ref is, where they're stored and how the answer
+// spaces.js is Herdr's own spaces list; this file is what was added, installed
+// onto it. What a PR ref is, where they're stored and how the answer
 // reads: prs-model.js. Agents add PRs with space-pr.sh, beside this file.
 // Status comes from GitHub through `gh` (prs-github.js), unless the layout
 // names its own command (`prStatus`), which can answer for other hosts too.
 
-import { div } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { checking, exec, hc, home, machines, notify, openOverlay, props, setShared, shared, spaces, terminals } from "herdr";
+import { checking, exec, hc, home, layoutOptions, machines, notify, openOverlay, props, setShared, shared, spaces, terminals } from "herdr";
+import { parseOptions } from "./options-model.js";
 import {
-  ADD_LABEL, DISMISSED_KEY, PRS_KEY, REMOVE_LABEL, branchSpace, branchesToAsk, findsBranchPrs, inOrder, inboxOf, missingStatus,
+  ADD_LABEL, DISMISSED_KEY, PRS_KEY, REMOVE_LABEL, authorShort, needsMe, branchSpace, branchesToAsk, findsBranchPrs, inOrder, inboxOf, missingStatus,
   parseRef, parseStatuses, parseStored, rowsByRef, statusCommand, toAsk, track, untrack, withFound, withoutClosed,
 } from "./prs-model.js";
 import { GH_ASK, GH_FIND, GH_QUERY, githubRef, githubRow, notFound } from "./prs-github.js";
@@ -30,7 +31,7 @@ import { GH_ASK, GH_FIND, GH_QUERY, githubRef, githubRow, notFound } from "./prs
 /** @typedef {import("gpui-kit").Element} Element */
 /** @typedef {import("herdr").SpaceInfo} SpaceInfo */
 
-const MOD_DIR = "conductr-spaces";
+const MOD_DIR = "conductr-side";
 /** The mod whose popup is a PR line's right-click menu. */
 const MENU_MOD = "conductr-space-menu";
 /** How often terminal labels are looked at for PRs to add or remove. */
@@ -48,9 +49,7 @@ const FIND_AT_ONCE = 2;
 const FIND_TIMEOUT = 20000;
 /** localStorage: the last answer, a JSON list of rows (prs-model.js parseStatuses), so a reload shows what was known while it asks again. */
 const LAST_ANSWER = "space-prs.last";
-/** Lines shown under a space before "+N more". */
-const MAX_LINES = 5;
-/** Where a line's text starts: the row's padding, tile and gap in main.js, so it sits under the name. */
+/** Where a line's text starts: the row's padding, tile and gap in spaces.js, so it sits under the name. */
 const INDENT = 35;
 
 const read = () => parseStored(shared(PRS_KEY));
@@ -101,6 +100,11 @@ async function openLink(url) {
  * @param {import("gpui-kit").NativeElement} el
  */
 const fade = (el) => el.opacity(0.6);
+/** A PR line's height, and the room under a space's last one. */
+const LINE = 18;
+const UNDER = 3;
+/** The room left of a line's number for the dot that says a PR waits on me: its width, and the gap after it. */
+const GUTTER = 6;
 
 /** @typedef {{ text: string, color: `#${string}` }} Part */
 /** @typedef {import("./prs-model.js").Stage} Stage */
@@ -131,8 +135,8 @@ function looks(t) {
 }
 
 /**
- * The methods main.js gains. Never constructed: installPrs copies them onto
- * the Spaces view.
+ * The methods spaces.js gains. Never constructed: installPrs copies them onto
+ * its SpaceList.
  */
 class PrMethods {
   /** @type {Map<string, PrStatus>} what was said at the last ask, by ref */
@@ -155,7 +159,7 @@ class PrMethods {
   prFound;
   /** @type {boolean} a branch lookup is under way */
   prFinding;
-  // What main.js keeps, read here: each space's place at its last look, and that place's git.
+  // What spaces.js keeps, read here: each space's place at its last look, and that place's git.
   /** @type {Record<string, string>} */
   at;
   /** @type {Record<string, unknown>} */
@@ -361,22 +365,42 @@ class PrMethods {
   }
 
   /**
+   * The PR lines a space shows: `shown` of `refs`, and whether a line under
+   * them opens or shuts the rest.
+   * @param {SpaceInfo} w
+   */
+  prLines(w) {
+    const { prLines, prLinesShown: most } = parseOptions(layoutOptions());
+    const refs = prLines ? inOrder(read()[w.id] ?? [], this.prStatus) : [];
+    const open = this.prOpen.has(w.id);
+    const shown = open || refs.length <= most ? refs : refs.slice(0, most);
+    const more = refs.length - shown.length;
+    return { refs, shown, more, open, toggle: more > 0 || (open && refs.length > most) };
+  }
+
+  /**
+   * How much taller its PR lines make a space's row.
+   * @param {SpaceInfo} w
+   */
+  prHeight(w) {
+    const { refs, shown, toggle } = this.prLines(w);
+    return refs.length ? (shown.length + (toggle ? 1 : 0)) * LINE + UNDER : 0;
+  }
+
+  /**
    * A space's row with a line for each PR under it.
    * @param {Element} row @param {SpaceInfo} w @param {Theme} t
    * @returns {Element}
    */
   withPrs(row, w, t) {
-    const refs = inOrder(read()[w.id] ?? [], this.prStatus);
+    const { refs, shown, more, open, toggle } = this.prLines(w);
     if (!refs.length) return row;
-    const open = this.prOpen.has(w.id);
-    const shown = open || refs.length <= MAX_LINES ? refs : refs.slice(0, MAX_LINES);
-    const more = refs.length - shown.length;
     const look = looks(t);
-    return v_flex().flex_none().pb(3)
+    return v_flex().flex_none().pb(UNDER)
       .child(row)
       .children(shown.map((ref) => this.prLine(w.id, this.prStatus.get(ref) ?? null, ref, look, t)))
-      .when(more > 0 || (open && refs.length > MAX_LINES), (el) => el.child(
-        div().id(`space-prs-more-${w.id}`).h(18).pl(INDENT).flex().items_center().text_size(11).text_color(t.dim)
+      .when(toggle, (el) => el.child(
+        div().id(`space-prs-more-${w.id}`).h(LINE).pl(INDENT).flex().items_center().text_size(11).text_color(t.dim)
           .rounded(6).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
           .on_click((_e, cx) => { open ? this.prOpen.delete(w.id) : this.prOpen.add(w.id); cx.notify(); })
           .child(open ? "fewer" : `+${more} more`)));
@@ -395,11 +419,14 @@ class PrMethods {
     const where = pr.bitbucket ? "Bitbucket" : "GitHub";
     // gh only knows GitHub: another host's PR needs the layout's own command.
     const unasked = pr.bitbucket && !statusCommand(props(), home());
+    const who = pr.mine === false ? authorShort(pr.author) : "";
     const stageTip = !stage ? "" : pr.stage === "comments" ? `${pr.unanswered} ${stage.tip}` : stage.tip;
     const tip = unasked ? `${ref}: ${where} needs a prStatus command in the layout (see RECIPE.md)`
       : known === null ? `${ref}: asking ${where}` : pr.missing ? `${ref}: ${where} has no such PR, or it can't be read${pr.bitbucket ? "" : " (try: gh auth status)"}`
-      : `${pr.title}\n${ref}${stageTip ? `\n${stageTip}` : ""}${pr.changes ? "\nChanges requested" : ""}`;
-    return h_flex().id(`space-pr-${space}-${ref}`).h(18).flex_none().pl(INDENT).pr(8).gap(6).items_center()
+      : `${pr.title}\n${ref}${stageTip ? `\n${stageTip}` : ""}${pr.changes ? "\nChanges requested" : ""}${
+        pr.mine ? "\nYours" : pr.author ? `\nBy ${pr.author}` : ""}${
+        pr.reviewing ? "\nYour review is asked for" : needsMe(pr) ? "\nWaiting on you" : ""}`;
+    return h_flex().id(`space-pr-${space}-${ref}`).h(LINE).flex_none().pl(INDENT - 2 * GUTTER).pr(8).gap(GUTTER).items_center()
       .text_size(11).text_color(t.dim).rounded(6).cursor_pointer()
       .hover((s) => s.bg(t.hover))
       .tooltip(tip)
@@ -407,13 +434,19 @@ class PrMethods {
         openLink(pr.ref).catch((e) => notify({ title: `Couldn't open #${pr.number}`, body: why(e), level: "error" }));
       })
       .on_mouse_down("right", () => this.prMenu(space, pr))
-      .child(div().flex_none().text_color(t.muted).when(closed, fade).child(`#${pr.number}`))
+      // A dot when it waits on me. Mine: a bright number. Someone else's: dim, with who wrote it.
+      .child(h_flex().w(GUTTER).flex_none().justify_center().when(needsMe(pr), (el) => el.child(
+        div().size(4).rounded(2).bg(t.foreground))))
+      .child(div().flex_none().text_color(pr.mine === true ? t.foreground : pr.mine === false ? t.dim : t.muted).when(closed, fade).child(`#${pr.number}`))
+      .when(Boolean(who), (el) => el.child(div().flex_none().when(closed, fade).child(`@${who}`)))
       .when(unasked, (el) => el.child(div().flex_none().child("no status")))
       .when(known === null && !unasked, (el) => el.child(div().flex_none().child("…")))
       .when(pr.missing && known !== null && !unasked, (el) => el.child(div().flex_none().text_color(t.ansi1).child("not found")))
       .when(!pr.missing, (el) => el
         // A merged PR is faded but its "merged" stays bright, as GitHub shows it.
-        .child(div().flex_none().text_color(state.color).when(pr.state === "closed", fade).child(state.text))
+        // Asked to review it: an eye in the state's color where the word would be.
+        .child(pr.reviewing ? svg(`mods/${MOD_DIR}/eye.svg`).size(12).flex_none().text_color(state.color)
+          : div().flex_none().text_color(state.color).when(pr.state === "closed", fade).child(state.text))
         .when(Boolean(stage), (line) => line.child(div().flex_none().text_color(stage?.color ?? t.dim)
           .child(`${stage?.text ?? ""}${pr.stage === "comments" ? pr.unanswered : ""}`)))
         .when(pr.conflicts, (line) => line.child(div().flex_none().text_color(t.ansi1).when(closed, fade).child("conflicts")))
@@ -422,7 +455,7 @@ class PrMethods {
 }
 
 /**
- * Adds the PR methods to the Spaces view.
+ * Adds the PR methods to the spaces list.
  * @param {{ prototype: object }} view
  */
 export function installPrs(view) {

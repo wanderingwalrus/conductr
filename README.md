@@ -15,6 +15,9 @@ level.
   space onto a header to file it, drag headers to reorder them, click one to
   fold it. You can have sections above or below the free spaces. 
   Right-click a space to move it to a section from its menu.
+  Right-click a header to have its spaces order themselves by agent: the
+  ones that need you on top, then whichever changed last, each sliding to
+  its place.
 - **Pull requests under each space.** A space lists its branch's pull
   request and any its agents add: number, open / draft / merged / closed, and one mark for
   the worst thing still in the way (✗ CI failing, ○ nobody has looked, 💬 3
@@ -67,14 +70,15 @@ A space on a branch that has a pull request on GitHub shows it without
 being asked: the branch is looked up through `gh` when the space lands on it
 and every five minutes after. One you untrack stays off. (`main`, `master`
 and Bitbucket branches aren't looked up; `"props": { "branchPrs": false }` on
-the layout's `conductr-spaces` block turns the lookup off.)
+the layout's spaces block (`conductr-side`, `"part": "spaces"`) turns the
+lookup off.)
 
 Any other pull request (one in another repo, one being reviewed) is added
 by the agent itself, from its own terminal:
 
 ```sh
-~/.config/herdr-app/mods/conductr-spaces/space-pr.sh add https://github.com/you/repo/pull/12
-~/.config/herdr-app/mods/conductr-spaces/space-pr.sh add    # this branch's pull request
+~/.config/herdr-app/mods/conductr-side/space-pr.sh add https://github.com/you/repo/pull/12
+~/.config/herdr-app/mods/conductr-side/space-pr.sh add    # this branch's pull request
 ```
 
 So tell your agents to, once, in `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`
@@ -82,7 +86,7 @@ or wherever yours reads its instructions:
 
 ```
 When HC_TERMINAL_ID is set, run
-`~/.config/herdr-app/mods/conductr-spaces/space-pr.sh add <PR url>` right after
+`~/.config/herdr-app/mods/conductr-side/space-pr.sh add <PR url>` right after
 you open a pull request or start work on an existing one.
 ```
 
@@ -137,11 +141,13 @@ For the done sound, copy `sounds/choo-choo-steam.mp3` into
 
 ## Good to know
 
-- Built on Herdr App 0.1.18. Three of the mods are copies of Herdr's own
-  (`spaces`, `agents`, `worktree`) and do not get Herdr's updates.
-- To nest worktree spaces under their main checkout, as Herdr does, set the
-  prop on the `spaces` block in `~/.config/herdr-app/layouts/conductr.json`:
-  `"content": { "mod": "conductr-spaces", "props": { "nestWorktrees": true } }`.
+- Built on Herdr App 0.1.20, and needs 0.1.19 or newer. Two of the mods are
+  copies of Herdr's own (`sheet-side`, the sidebar, and `worktree`) and do
+  not get Herdr's updates.
+- Settings › Look has Conductr's own choices while its layout is in use:
+  what a space's row ends in (the time, or ahead and behind), the pull
+  request lines and how many show, and whether worktree spaces sit under
+  their main checkout, as Herdr's do.
 - `keys.json` uses `cmd`. On Linux and Windows pick other keys.
 - PNG and ICO repo icons need macOS (`sips`); elsewhere only SVG icons show.
 - It reads `~/.claude/` and `~/.codex/` (for the models on offer and the
@@ -158,9 +164,30 @@ what each mod is built from, and how to check it works.
 
 ## What's new
 
+**8 December 2026**
+
+- A section can order its spaces by agent (right-click its header): the
+  ones that need you first, then the latest to change. The spaces in no
+  section have a "Spaces" header, and can be sorted too.
+- The space menu has Herdr's colour picker, and "Move to…" opens in place.
+- Pull request lines tell yours from other people's: your numbers are
+  bright, theirs name the author, an eye marks one you're asked to review,
+  and a dot marks one waiting on you.
+
+**5 December 2026**
+
+- Rebuilt on Herdr 0.1.20's new look: tab, header and program as one
+  surface. The spaces and agents lists are now one mod, `conductr-side`, so
+  `space-pr.sh` is at `mods/conductr-side/space-pr.sh` and the shortcuts are
+  `conductr-side.<command>`: change your agents' instructions and your
+  `keys.json` to match.
+- A space's row ends in how long its agents have been working, waiting or
+  done ("12m"), in place of the ahead and behind counts.
+- Conductr's own options under Settings › Look.
+
 **1 December 2026**
 
-- Pull request lines under each space (`conductr-spaces`): its branch's own,
+- Pull request lines under each space: its branch's own,
   found through `gh`, and any an agent adds with `space-pr.sh`. Right-click
   one to untrack it or all of them.
 - A space's row shows its agents' status: working, needs you, done.

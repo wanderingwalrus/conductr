@@ -1,15 +1,18 @@
 // @ts-check
 // Whether worktree spaces are moved under their main checkout's, and whether a
 // worktree's row names its repo. Every space stays where the person drags it
-// unless the layout says otherwise:
-// `"content": { "mod": "conductr-spaces", "props": { "nestWorktrees": true } }`
-// moves worktree spaces under their main checkout's, as Herdr does.
+// unless "Worktrees under their checkout" is on in Settings > Look, which
+// moves worktree spaces under their main checkout's, as Herdr does. A layout
+// from before that switch says the same with
+// `"props": { "nestWorktrees": true }` on the spaces block, which still reads.
 
 /**
  * @param {unknown} props the block's props() from the layout
- * @returns {boolean} true only when the layout says `nestWorktrees: true`
+ * @param {boolean} [option] the layout's own switch (options-model.js nestWorktrees)
+ * @returns {boolean} true when either says so
  */
-export function nestsWorktrees(props) {
+export function nestsWorktrees(props, option = false) {
+  if (option === true) return true;
   if (!props || typeof props !== "object") return false;
   return /** @type {{ nestWorktrees?: unknown }} */ (props).nestWorktrees === true;
 }

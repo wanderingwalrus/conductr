@@ -4,8 +4,8 @@
 // list: its repo's own icon when one was found, else a letter or emoji, on
 // the space's color. Pure.
 //
-// MARK and EMOJI below are taken unchanged from the `spaces` mod shipped with
-// Herdr App 0.1.18 (https://github.com/herdrdev/herdr-app), so this file is
+// MARK, EMOJI and PALETTE below are taken unchanged from the `sheet-side` mod shipped with
+// Herdr App 0.1.20 (https://github.com/herdrdev/herdr-app), so this file is
 // under the Apache License, Version 2.0: see LICENSE-APACHE and NOTICE in the
 // folder that holds mods/.
 
@@ -17,11 +17,11 @@ export const DIRS_KEY = "space.dirs";
 export const COLORS_KEY = "space.colors";
 
 // What a stored color name looks like on an avatar: one strong color per hue,
-// light and dark alike (as Herdr's spaces mod draws them).
+// light and dark alike (as Herdr's spaces list draws them).
 /** @type {Record<string, string>} */
-const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
+const MARK = { ansi6: "#1b8a7e", ansi3: "#c8653a", ansi4: "#3f74d9", ansi5: "#7461e0", ansi2: "#2f8f55", ansi1: "#c24f84" };
 
-// The whole leading emoji (as Herdr's spaces mod matches it).
+// The whole leading emoji (as Herdr's spaces list matches it).
 const EMOJI = /^(?:[#*0-9]\uFE0F?\u20E3|\p{Regional_Indicator}{2}|(?:\p{Emoji_Presentation}|(?=[\u{1F000}-\u{1FFFF}])\p{Extended_Pictographic}|\p{Extended_Pictographic}(?=\uFE0F)|\p{Emoji_Modifier_Base}(?=\p{Emoji_Modifier}))\uFE0F?[\p{Emoji_Modifier}\u{E0020}-\u{E007F}]*(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)(?![\p{Grapheme_Extend}\p{Emoji_Modifier}\u200D])/u;
 
 /** @param {unknown} v @returns {Record<string, string>} */
@@ -45,6 +45,34 @@ export function avatarText(name) {
  */
 export function tileFill(color = "ansi6", theme) {
   return color.startsWith("#") ? color : (MARK[color] ?? theme[color] ?? MARK.ansi6);
+}
+
+/** The colors a space can be given, in the order its menu offers them: [stored name, what to call it]. */
+export const PALETTE = /** @type {const} */ ([
+  ["ansi6", "Cyan"], ["ansi3", "Yellow"], ["ansi4", "Blue"],
+  ["ansi5", "Magenta"], ["ansi2", "Green"], ["ansi1", "Red"],
+]);
+
+/**
+ * A color's swatch in the space menu: what the space will show once chosen.
+ * Tiles wear the strong colors, dots the theme's own.
+ * @param {string} color a PALETTE name
+ * @param {Record<string, string>} theme
+ * @param {boolean} tiles spaces are marked with tiles, not color dots
+ */
+export function swatchFill(color, theme, tiles) {
+  return tiles ? tileFill(color, theme) : (theme[color] ?? tileFill(color, theme));
+}
+
+/**
+ * The stored colors with `space` given `color`. Whatever was stored that isn't
+ * a map of colors is dropped.
+ * @param {unknown} stored COLORS_KEY's value
+ * @param {string} space @param {string} color
+ * @returns {Record<string, string>}
+ */
+export function withColor(stored, space, color) {
+  return { ...stringMap(stored), [space]: color };
 }
 
 /**

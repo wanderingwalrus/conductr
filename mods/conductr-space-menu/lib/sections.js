@@ -5,11 +5,19 @@
 // new ones, so the views only read, change and store.
 //
 // Stored as { list: [{ id, name } | { id: LOOSE }], of: { spaceId: sectionId },
-// folded: [sectionId], recent?: [sectionId] } (once `last?: sectionId` in place of `recent`). The LOOSE entry marks where the spaces in no section
+// folded: [sectionId], recent?: [sectionId], sort?: { sectionId | LOOSE: "agent" } }
+// (once `last?: sectionId` in place of `recent`). The LOOSE entry marks where the spaces in no section
 // sit among the sections; a list without it puts them last.
 
 export const SECTIONS_KEY = "space.sections";
 export const LOOSE = "loose";
+/** What the header over the spaces in no section says. */
+export const LOOSE_NAME = "Spaces";
+/**
+ * The order a section's spaces are drawn in: as dragged, or by what their
+ * agents last did (the ones that need you, then the latest change first).
+ * @typedef {"manual" | "agent"} Sort
+ */
 
 /** The most sections a space's menu lists itself; with more in all it adds "Move to…". */
 export const MOVES_LISTED = 2;
@@ -28,6 +36,7 @@ const usedLast = (recent, id) => [id, ...recent.filter((x) => x !== id)].slice(0
  * @property {Record<string, string>} of   space id -> section id
  * @property {string[]} folded  ids of the folded sections
  * @property {string[]} recent  the sections spaces were last put in, newest first: at most MOVES_LISTED, all existing
+ * @property {Record<string, "agent">} sort  the sections (LOOSE too) not in the order dragged
  */
 
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
@@ -59,7 +68,30 @@ export function parseSections(raw) {
   const folded = (Array.isArray(stored.folded) ? stored.folded : []).filter((id) => typeof id === "string");
   const used = Array.isArray(stored.recent) ? stored.recent : [stored.last];
   const recent = [...new Set(list.map((s) => s.id).filter((id) => used.includes(id)).sort((x, y) => used.indexOf(x) - used.indexOf(y)))].slice(0, MOVES_LISTED);
-  return { list, order, of, folded, recent };
+  /** @type {Record<string, "agent">} */
+  const sort = {};
+  for (const [id, how] of Object.entries(isRecord(stored.sort) ? stored.sort : {})) {
+    if (how === "agent" && order.includes(id)) sort[id] = how;
+  }
+  return { list, order, of, folded, recent, sort };
+}
+
+/**
+ * How a section's spaces are ordered.
+ * @param {Sections} sec @param {string} id a section's, or LOOSE
+ * @returns {Sort}
+ */
+export function sortOf(sec, id) {
+  return sec.sort[id] === "agent" ? "agent" : "manual";
+}
+
+/**
+ * @param {Sections} sec @param {string} id a section's, or LOOSE @param {Sort} sort
+ * @returns {Sections}
+ */
+export function setSort(sec, id, sort) {
+  const rest = Object.fromEntries(Object.entries(sec.sort).filter(([x]) => x !== id));
+  return { ...sec, sort: sort === "agent" && sec.order.includes(id) ? { ...rest, [id]: sort } : rest };
 }
 
 /**
@@ -72,6 +104,7 @@ export function storedSections(sec) {
     of: sec.of,
     folded: sec.folded,
     ...(sec.recent.length ? { recent: sec.recent } : {}),
+    ...(Object.keys(sec.sort).length ? { sort: sec.sort } : {}),
   };
 }
 
@@ -125,6 +158,7 @@ export function removeSection(sec, id) {
     of: Object.fromEntries(Object.entries(sec.of).filter(([, section]) => section !== id)),
     folded: sec.folded.filter((x) => x !== id),
     recent: sec.recent.filter((x) => x !== id),
+    sort: Object.fromEntries(Object.entries(sec.sort).filter(([x]) => x !== id)),
   };
 }
 
@@ -182,7 +216,8 @@ export function toggleFolded(sec, id) {
  * With more than MOVES_LISTED sections in all (above and below the loose
  * spaces alike), `rows` has MOVES_LISTED of them, the ones spaces were last
  * put in first and then the first drawn, and "more" in place of the new
- * section. It leads to `more`: every section, its own marked, then a new one.
+ * section. It opens `more`: the sections not in `rows`, its own marked, then
+ * a new one.
  * @param {Sections} sec
  * @param {unknown} space its id; anything else is a space in no section
  * @returns {{ rows: MoveChoice[], more: MoveChoice[] }}
@@ -198,7 +233,7 @@ export function moveChoices(sec, space) {
   const at = (/** @type {MoveChoice} */ m) => (m.kind === "move" ? sec.recent.indexOf(m.section) : -1);
   // Stable: the ones never used keep the order drawn, after the ones that were.
   const shown = [...others].sort((a, b) => (at(a) === -1 ? MOVES_LISTED : at(a)) - (at(b) === -1 ? MOVES_LISTED : at(b))).slice(0, MOVES_LISTED);
-  return { rows: [...shown, { kind: "more" }, ...remove], more: [...all, { kind: "new" }] };
+  return { rows: [...shown, { kind: "more" }, ...remove], more: [...all.filter((m) => !shown.includes(m)), { kind: "new" }] };
 }
 
 /** A space's name in a menu row is cut to this, so the section after it still shows. */

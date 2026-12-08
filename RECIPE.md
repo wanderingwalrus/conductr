@@ -9,42 +9,73 @@ that starts an agent with a first message, a model and an effort level.
 
 ## What you see
 
-Herdr's `main` layout, with the same regions and sizes: a 268px sidebar (brand
-bar 46px, Spaces list, Agents list, footer 69px) and the work area (tab bar
-42px, the shown tab's panes as cards with a 30px header, a 28px status bar).
-Three things differ.
+Herdr's `main` layout as of 0.1.19, with the same regions and sizes: a 268px
+sidebar (a 46px top row with the fold button, the Spaces list under a search
+field, the Agents list, a 32px footer with the machine menu and Settings) and
+the work area (a 46px tab bar whose active tab joins the sheet below it: the
+shown tab's panes, each under a 32px header naming its program, folder and
+branch, and Files or Changes beside them when open). There is no status bar.
+The sidebar button folds the sidebar to a rail; it is never hidden, because
+the shortcuts are answered by the spaces list. Four things differ.
 
-**Spaces list.** A 31px title row: "Spaces", a folder-plus button (new
+**Spaces list.** A 30px title row: "Spaces", a folder-plus button (new
 section) and a plus button (new space). Below it the spaces, in sections:
 
 - A section header is 26px: a chevron, the section's name in 11px medium dim
   text, and the number of spaces in it, or "empty".
 - A space row is 30px (28px for a nested worktree, indented under its main
   checkout with a branch glyph): an 18px rounded tile, the space's name, then in dim
-  11.5px text its repo and branch where they add something, `↑n` in green and
-  `↓n` in red.
-- While an agent in the space is working, needs you or is done, the row ends
-  in that status instead of `↑n` `↓n`, drawn as the agents list draws it: a
-  12px spinner, a 14px "!" badge, or a 7px filled dot. The most urgent one
-  shows (needs you, then done, then working). Idle spaces keep the counts.
+  11.5px text its repo and branch where they add something.
+- A space with agents ends its row in how long they have been as they are,
+  as the agents list writes it (`<1m`, `12m`, `3h`, `2d`), then their
+  status drawn as that list draws it: a 12px spinner while one works, a 14px
+  "!" badge when one needs you, a 7px filled dot when one is done. The most
+  urgent status shows (needs you, then done, then working), and the time is
+  that status's: where agents need you, the one that has waited longest;
+  otherwise the one that changed last. An idle space shows the time alone; a
+  space with no agents, nothing. The time is the core's own
+  (`agents()[].since`), so it is right after a restart, and it is drawn again
+  every 30 seconds while the window shows.
+- With "Space rows end in: Ahead and behind" (see Settings below) the row
+  ends in `↑n` `↓n` instead, as Herdr's does, and the status takes their place
+  while there is one.
 - Under a space's row, one 18px line for each pull request tracked on it,
   in dim 11px text starting under the name: `#12`, its state (open in
   green, draft dim, merged in the accent color, closed in red), one mark for
   the stage it is at, "conflicts" in red when it has them, then its title
-  (a leading `[KEY-123]` dropped). The first five show, then "+N more",
+  (a leading `[KEY-123]` dropped). The first five show (three, eight or all:
+  see Settings below), then "+N more",
   which opens the rest ("fewer" closes it). Merged and closed lines are at
   0.6 opacity. Hover shows the title, the link and what the mark means.
 - The tile is filled with the space's color. Inside it is the repo's own icon
   at 14px when the repo has one, else the first letter of the repo's name
   (else the folder's; `~` at home) in bold white.
 - Spaces in no section come where the person put them among the sections,
-  last by default. When a section sits above them, a 1px rule separates them.
+  last by default. Once there is a section they have a header of their own,
+  "Spaces", drawn as the others (it folds; it can't be dragged, renamed or
+  deleted). A section sorted by agent shows a 11px clock before its count.
 - Narrower than 160px the list is a rail: numbered cells, and a short rule in
   place of each section header.
 
 **Agents list.** Herdr's own. In the priority view and for pinned agents,
 where Herdr's row names the agent's space, the row shows the space's tile
 instead (hover says the name), and the agent's own label takes the room.
+A row's time is the core's own, the one the spaces list shows.
+
+**Settings › Look.** The layout declares its own options, shown in its card
+while it is in use and saved in `settings.json` under `layouts.<layout name>`:
+
+- "Space rows end in": "Time since" (default) or "Ahead and behind"
+  (`row_end`: `age`, `counts`).
+- "Pull request lines": a switch, on by default (`pr_lines`). Off, tracked
+  pull requests stay tracked and are asked about; only the lines go.
+- "Pull requests shown": 3, 5 (default), 8 or All (`pr_lines_shown`).
+- "Worktrees under their checkout": a switch, off by default
+  (`nest_worktrees`).
+- Herdr's own "Pane gaps" and "Helpers", unchanged, and its "Space marks"
+  as "Tile" (default: the tiles described above) or "Color dot" (Herdr's
+  9px dot, or the name's leading emoji). Herdr's "Sidebar button" is left
+  out.
 
 **New agent dialog** (720px wide): the title with "⌘↵ start · esc close", a
 six-row text area, then rows of chips: Agent, Model (a filter field appears
@@ -71,41 +102,59 @@ it to each space's row (above); Herdr's own shows it only in its narrow rail.
   "Above / Below the loose spaces" dropdown, Cancel and Create. The current
   space goes into the new section.
 - Click a header to fold or unfold it. Right-click it for the same dialog
-  with Delete and Rename. Deleting a section puts its spaces back in none.
+  with Delete and Save, and an "Order" choice: "As dragged" (the default) or
+  "By agent". Deleting a section puts its spaces back in none. Right-click
+  the "Spaces" header (or the "Spaces" title, which is all there is before
+  the first section) for the dialog with only the order.
+- "By agent" draws a section's spaces by what their agents last did: first
+  the ones with an agent that needs you, so they never sink under newer
+  news; then by the latest change of any agent in the space, newest first;
+  then the ones with no agents, as dragged. A worktree drawn under its
+  checkout moves with it, and counts for it. Ties keep the order dragged.
+  When the order changes each row slides to its new place (280ms, ease-out,
+  natively). While the pointer is on a sorted row, and for 700ms after it
+  leaves, the order holds, so a row never moves from under a click; a new
+  space joins the end until then. The order dragged is kept underneath and
+  comes back with "As dragged"; Herdr's own order of spaces (what cmd-1…9
+  and next/previous space go by) is the order dragged, not the one shown.
 - Drag a space onto a header: it moves into that section. Onto another space:
   it goes beside that space and into its section. Onto the "Spaces" title
-  (which then reads "Out of its section") or onto the rule over the loose
-  spaces: out of its section.
+  (which then reads "Out of its section") or onto the "Spaces" header over
+  the loose spaces: out of its section.
 - Right-click a space for its menu (a 240px popup): Rename, the worktree
   rows Herdr's menu has (in a git repo), then under a rule "Move to ‹name›"
   for every section but the one it is in, "Remove from section" when it is
   in one, and "New section…", which opens the dialog with that space going
-  into it; then under a rule Close. ↑/↓ move, Enter runs, Esc closes.
+  into it; then under a rule "Color", and under another Close. ↑/↓ move,
+  Enter runs, Esc closes. "Color" opens a row of six swatches under it, as
+  in Herdr's menu (the space's own ticked): click one, or ←/→ then Enter,
+  and the space's tile or dot takes it. Esc shuts the swatches first.
   With more than two sections in all (above and below the loose spaces),
   two are listed: the sections spaces were last put in (by this menu, a
   drag or the dialog), newest first, filled up with the first drawn that
-  are not its own. Under them
-  "Move to… ›" turns the same popup to a "‹ Move to" row that goes back,
-  every section by name alone (its own with a check in place of the
-  folder), and under a rule "New section…",
-  which is then not on the first rows. → and ← turn it too.
+  are not its own. Under them "Move to…" opens the rest under itself, as
+  "Color" does its swatches (a chevron turns from › to ⌄): every other
+  section by name alone, set in (its own with a check in place of the
+  folder), then "New section…", which is then not on the first rows. → and
+  ← open and shut it too, and Esc shuts it before the menu.
   For a worktree nested under its main checkout the section rows move the
   checkout and name it, cut to 16 characters: `Move "‹checkout›" to ‹name›`,
   in a 320px popup.
 - A worktree space is left where it is dragged, drawn as an ordinary space,
   and after its name comes only its branch: its tile stands for the repo.
-  With `"props": { "nestWorktrees": true }` on the `spaces` block it is moved
-  under its main checkout's, as Herdr does, and stays in that checkout's
-  section.
+  With "Worktrees under their checkout" on in Settings › Look (or, as before
+  that switch, `"props": { "nestWorktrees": true }` on the spaces block) it
+  is moved under its main checkout's, as Herdr does, and stays in that
+  checkout's section.
 - Drag a header onto another header: the sections reorder, with a 2px accent
   line showing which side it lands. Onto the title ("To the top"): first.
-  Onto the rule: just below the loose spaces.
+  Onto the "Spaces" header: just below the loose spaces.
 - Empty sections show on this computer only, as somewhere to drag into.
 
 **Pull request lines**
 
 - A pull request is tracked on a space by a terminal in it:
-  `mods/conductr-spaces/space-pr.sh add <url | owner/repo#n>...` (`rm` takes
+  `mods/conductr-side/space-pr.sh add <url | owner/repo#n>...` (`rm` takes
   one off; `add` alone takes the current branch's, from `gh pr view`). The
   script only writes the terminal's `prs.add` / `prs.rm` label; the list
   reads the labels every 2 seconds, moves what they hold into shared state
@@ -118,8 +167,21 @@ it to each space's row (above); Herdr's own shows it only in its narrow rail.
   opened since). As with status, each signed-in `gh` account is tried. What
   it finds is added to the space unless it was untracked there before.
   `"props": { "branchPrs": false }` on the `spaces` block turns this off.
-- Lines come open first, then draft, merged, closed; within a state by
-  stage, worst first; then the one changed last.
+- Lines tell your own pull requests from other people's (ones you review,
+  or just follow). Yours: the number in the text color. Someone else's: a dim number, then `@author` (a full name
+  is cut to its first word, anything to 10 characters). One you are asked
+  to review shows an eye in the state's color where the state word would
+  be. "You" is the account `gh` asked as (or whoever the `prStatus` command
+  says). A source that doesn't say draws every line as before: no author.
+- A 4px dot before the number says the pull request waits on you: you are
+  asked to review it, or it is yours, open or draft, and a check is
+  failing, it has conflicts, changes were asked for, a thread is
+  unanswered, or it is approved and ready to merge. Waiting on reviewers
+  or in the merge queue shows no dot.
+- Your open ones come first, then open ones you are asked to review, then
+  the rest with yours first. Within each, open first, then draft,
+  merged, closed; within a state by stage, worst first; then the one
+  changed last.
 - The stage is the worst thing still in an open PR's way, one of: `✗` a
   check is failing; `○` nobody but the author (and bots) has reviewed or
   commented; `💬n` n open threads someone else started that the author
@@ -146,7 +208,10 @@ it to each space's row (above); Herdr's own shows it only in its narrow rail.
   pull request it found: `{ "url", "found": true, "title", "state": "OPEN" |
   "DRAFT" | "MERGED" | "CLOSED", "failed": ["check name"], "pending": 0,
   "passed": 3, "unanswered": 0, "approvals": 1, "reviewed": true, "queued":
-  false, "conflicts": false, "updated": "2026-12-01T10:00:00Z" }`. This is
+  false, "conflicts": false, "updated": "2026-12-01T10:00:00Z", "author":
+  "sam", "mine": false, "reviewing": true }` (`mine`: whoever runs the
+  command wrote it; `reviewing`: they are asked to review it; both may be
+  left out). This is
   how Bitbucket, GitLab or a GitHub Enterprise host get a status; without it
   a Bitbucket line says "no status".
 
@@ -263,31 +328,39 @@ the space and keeps the worktree.
 
 ## Built from
 
-- `layouts/conductr.json`: Herdr's `main` layout (0.1.18). The `spaces` block
-  shows `conductr-spaces`, the `agents` block `conductr-agents`, and a block
-  of 0px in the sidebar column runs `conductr-renamer`, and another
-  `conductr-resume`. Shipped mods it still
-  uses: `workspace-chrome`, `tabs`, `pane`, `files`, `changes`,
-  `workspace-status`, `menu` (for tabs, panes and the empty area; a space's
-  menu is `conductr-space-menu`).
-- `mods/conductr-spaces`: Herdr's `spaces` mod, `main.js` changed only on
-  lines ending `// +sections`, `// +icons`, `// +shortcuts`, `// +loose`,
-  `// +status` or `// +prs`. Added:
-  `sections-view.js` (headers, the rule, drag targets), `tile.js`, `worktrees.js`,
-  `status.js` (the agent status mark), `prs.js` (the pull request lines; how
+- `layouts/conductr.json`: Herdr's `main` layout (0.1.20). The four sidebar
+  blocks show `conductr-side` where Herdr's show `sheet-side` (props
+  `{ part: "top" | "spaces" | "agents" | "foot" }`), a block of 0px in the
+  sidebar column runs `conductr-renamer`, and another `conductr-resume`.
+  Its `preview` is `mods/conductr-side/preview.svg`: Herdr's picture with the
+  sidebar redrawn as sections, tiles and pull request lines.
+  Its `options` are Herdr's without "Sidebar button", "Space marks" relabelled
+  and defaulting to `letter`, and the four of Conductr's own above. Shipped
+  mods it still uses: `sheet-tabs`, `sheet-pane`, `files`, `changes`,
+  `new-menu`, `agents` (only its sort popup), `workspace-chrome` (its icons),
+  `menu` (for tabs, panes and the empty area; a space's menu is
+  `conductr-space-menu`).
+- `mods/conductr-side`: Herdr's `sheet-side` mod: the whole sidebar, one
+  copy per part. Its five files are Herdr's, changed only on lines ending in
+  a `// +tag`: `spaces.js` (`+sections`, `+icons`, `+shortcuts`, `+loose`,
+  `+status`, `+prs`), `agents.js` (`+icons`, `+status`), `main.js`
+  (`+sections`, `+icons`); `menus.js` and `sidebar.js` are untouched. Added:
+  `sections-view.js` (headers, drag targets, sorted sections), `activity-model.js` (the order by agent), `tile.js`, `worktrees.js`,
+  `status.js` (the time and the agent status mark; which agents' time counts
+  and how it is written is `status-model.js`), `options-model.js` (the
+  layout's options as the list reads them), `prs.js` (the pull request lines; how
   an answer reads is `prs-model.js`, what a link is and how the stored lists
   change `lib/pr-list.js`, GitHub's answer
   `prs-github.js`), `space-pr.sh`,
   `shortcuts.js` (a `nextCommand()` loop for `archive`, `same-agent`,
-  `new-space`, `new-agent-tab`).
-- `mods/conductr-agents`: Herdr's `agents` mod, changed on lines ending
-  `// +icons`. Added: `icons.js`, and `space-icon.sh`, which `exec` runs once
+  `new-space`, `new-agent-tab`), `icons.js` (the agents list's tiles), and
+  `space-icon.sh`, which `exec` runs once
   per folder per start. It picks an icon from the repo's tracked files
   (`app/icon.png`, an apple touch icon, a sized icon, an iOS app icon, a
-  favicon, a logo) and copies it into `mods/conductr-agents/space-icons/`:
+  favicon, a logo) and copies it into `mods/conductr-side/space-icons/`:
   an SVG as it is, anything else as a 64px PNG with `sips`.
-- `mods/conductr-worktree`: Herdr's `worktree` mod, changed on lines ending
-  `// +buttons`. Added: `buttons.js`.
+- `mods/conductr-worktree`: Herdr's `worktree` mod (0.1.20), changed on lines
+  ending `// +buttons` or `// +lock`. Added: `buttons.js`, `lock.js`.
 - `mods/conductr-section`: the section dialog. props `{ section }` to edit
   one, `{ space }` for a new one holding that space.
 - `mods/conductr-space-menu`: a space's right-click menu, from the Space
@@ -296,7 +369,8 @@ the space and keeps the worktree.
   one. The worktree rows open `conductr-worktree`. Which section rows show
   is `moveChoices` in `lib/sections.js`. With `pr` (a pull request link) in
   its props it is that line's menu instead; how the lists change is
-  `lib/pr-list.js`, which `conductr-spaces` shares.
+  `lib/pr-list.js`, which `conductr-side` shares. The Color row writes
+  Herdr's `space.colors` (`withColor` in `lib/space-tile.js`).
 - `mods/conductr-new-agent`: the dialog. props `{ place: "tab" }` opens it
   set to a new tab. `catalog.js` finds each agent's models: Claude's aliases
   and `~/.claude/settings.json`; Codex's `~/.codex/models_cache.json` and
@@ -345,15 +419,23 @@ the space and keeps the worktree.
 
 ## Watch out
 
-- The three cloned mods do not get Herdr's updates. They were cloned at
-  0.1.18; on a much newer Herdr, rebuild them from its shipped mods and put
-  the tagged lines back.
+- A sorted section's rows are placed by hand (`sections-view.js` `sorted`):
+  each at a `top` worked out from the row heights (30px, 28px for a nested
+  worktree, plus its pull request lines), with `transition("top")` doing the
+  slide. If spaces.js or prs.js change a row's height, change `ROW`,
+  `TREE_ROW` and `prHeight` with it, or sorted rows overlap.
+
+- The two cloned mods do not get Herdr's updates. They were cloned at
+  0.1.20; on a much newer Herdr, rebuild them from its shipped mods and put
+  the tagged lines back. It needs Herdr App 0.1.19 or newer (layout options,
+  `agents()[].since`).
 - The mods name each other (`conductr-section`, `conductr-worktree`,
   `conductr-space-menu`,
-  `conductr-new-agent`, and the `mods/conductr-agents/` path of the icon
-  script; agents' instructions name `mods/conductr-spaces/space-pr.sh`). Renaming one means changing those too.
+  `conductr-new-agent`, and the `mods/conductr-side/` path of the icon
+  script; agents' instructions name `mods/conductr-side/space-pr.sh`, and
+  `keys.json` the `conductr-side.<command>` shortcuts). Renaming one means changing those too.
 - A mod command reaches only a mod on screen, which is why the shortcuts live
-  in the Spaces list rather than in the dialog.
+  in the spaces list rather than in the dialog.
 - Space names follow Claude only; other agents' spaces keep Herdr's names.
   Resuming after a reboot is Claude only too, and both read `~/.claude/`
   (a `CLAUDE_CONFIG_DIR` elsewhere is not followed).
@@ -380,7 +462,7 @@ the space and keeps the worktree.
   {name: "conductr"}` leaves no `layout.error`.
 - The folder-plus button makes a section holding the current space; folding,
   renaming and deleting it work; its spaces survive a restart.
-- Dragging a space onto a header, a space, the title and the rule each move
+- Dragging a space onto a header, a space, the title and the "Spaces" header each move
   it as described, and dragging a header reorders the sections.
 - Right-clicking a space in no section lists every section and "New
   section…"; one in a section leaves its own out and adds "Remove from

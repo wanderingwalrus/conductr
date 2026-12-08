@@ -103,7 +103,7 @@ const recentHomes = () => parseRecent(localStorage.getItem(RECENT));
 const storeRecent = (list) => localStorage.setItem(RECENT, JSON.stringify(list));
 
 export default class NewAgent extends View {
-  /** The agent, and each agent's model and effort, as last picked. Shared, so conductr-spaces' shortcuts start the same. */
+  /** The agent, and each agent's model and effort, as last picked. Shared, so conductr-side's shortcuts start the same. */
   last = parseLast(null);
   /** @type {"tab" | "space"} where it opens */
   place = "space";

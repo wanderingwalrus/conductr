@@ -1,6 +1,6 @@
 // @ts-check
-// What a space's avatar tile shows in the Spaces list: the repo's own icon when
-// conductr-agents found one, else a letter for its directory. lib/space-tile.js has
+// What a space's avatar tile shows in the spaces list: the repo's own icon when
+// icons.js found one, else a letter for its directory. lib/space-tile.js has
 // the rules both lists share.
 
 import { home, shared } from "herdr";

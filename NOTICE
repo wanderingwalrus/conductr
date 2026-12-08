@@ -10,26 +10,38 @@ Herdr App  (https://github.com/herdrdev/herdr-app)
 Licensed under the Apache License, Version 2.0 (see LICENSE-APACHE).
 
 The following files are modified copies of files shipped with Herdr App
-0.1.18 (defaults/). Each mod file says at its top that it was changed, and
-every changed line in it ends in a `// +tag` comment:
+0.1.20 (defaults/; the space menu's from 0.1.18). Each changed mod file says
+at its top that it was changed, and every changed line in it ends in a
+`// +tag` comment:
 
-  mods/conductr-spaces/main.js     from the `spaces` mod
-  mods/conductr-agents/main.js     from the `agents` mod
+  mods/conductr-side/main.js       from the `sheet-side` mod
+  mods/conductr-side/spaces.js     from the `sheet-side` mod
+  mods/conductr-side/agents.js     from the `sheet-side` mod
+  mods/conductr-side/menus.js      from the `sheet-side` mod, unchanged
+  mods/conductr-side/sidebar.js    from the `sheet-side` mod, unchanged
   mods/conductr-worktree/main.js   from the `worktree` mod
   mods/conductr-space-menu/main.js from the `menu` mod: its Space menu only,
                                    restructured, with the section rows and
-                                   the pull request line's menu added
+                                   the pull request line's menu added,
+                                   and the Color row of `sheet-side`'s
+                                   menu (0.1.20)
                                    (says so at its top; no `// +tag` lines)
-  layouts/conductr.json            from the `main` layout: the spaces and
-                                   agents blocks show the Conductr mods, and
-                                   zero-height blocks run conductr-renamer
-                                   and conductr-resume
+  layouts/conductr.json            from the `main` layout: the sidebar
+                                   blocks show conductr-side, zero-height
+                                   blocks run conductr-renamer and
+                                   conductr-resume, and its options are
+                                   Herdr's with one left out, one
+                                   relabelled and four added
+  mods/conductr-side/preview.svg   from the `sheet-tabs` mod's preview.svg:
+                                   the sidebar redrawn
 
-The following files include two constants (the avatar color table and the
-leading-emoji pattern) taken unchanged from Herdr App's `spaces` mod:
+The following files include three constants (the avatar color table, the
+leading-emoji pattern and the list of colors a space can be given) taken
+unchanged from Herdr App's `sheet-side` mod:
 
-  mods/conductr-spaces/lib/space-tile.js
-  mods/conductr-agents/lib/space-tile.js
+  mods/conductr-side/lib/space-tile.js
+  mods/conductr-new-agent/lib/space-tile.js
+  mods/conductr-space-menu/lib/space-tile.js
 
 These files remain under the Apache License, Version 2.0. Every other file is
 original work under the MIT License.

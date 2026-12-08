@@ -1,11 +1,11 @@
 // @ts-check
 // Space tiles in the agents list: where a row names its space, it shows the
 // space's avatar tile instead (the repo's own icon when it has one), as the
-// spaces list draws it. main.js is Herdr's own agents mod; this file is what
+// spaces list draws it. agents.js is Herdr's own agents list; this file is what
 // was added.
 //
 // The icons are found by space-icon.sh and shared as ICONS_KEY and DIRS_KEY,
-// so conductr-spaces draws the same tiles.
+// so the spaces list (tile.js) draws the same tiles.
 
 import { image } from "gpui-kit";
 import { h_flex } from "gpui-base";
@@ -13,7 +13,7 @@ import { appHome, exec, home, setShared, shared } from "herdr";
 import { COLORS_KEY, DIRS_KEY, ICONS_KEY, avatarText, dirLabel, placeOf, stringMap, tileFill } from "./lib/space-tile.js";
 
 /** This mod's folder under the app home: where the script and its icon cache are. */
-const MOD_DIR = "mods/conductr-agents";
+const MOD_DIR = "mods/conductr-side";
 const CACHE_DIR = `${MOD_DIR}/space-icons`;
 const SCRIPT_TIMEOUT_MS = 15_000;
 
@@ -34,7 +34,7 @@ async function lookUp(folder) {
     // Only a file the script put in its own cache is drawn.
     return { icon: icon.startsWith(`${CACHE_DIR}/`) ? icon : "", repo };
   } catch (e) {
-    console.log(`conductr-agents: space-icon.sh failed for ${folder}: ${e instanceof Error ? e.message : e}`);
+    console.log(`${MOD_DIR}: space-icon.sh failed for ${folder}: ${e instanceof Error ? e.message : e}`);
     return { icon: "", repo: "" };
   }
 }
