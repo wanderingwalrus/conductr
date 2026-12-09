@@ -29,8 +29,10 @@ section) and a plus button (new space). Below it the spaces, in sections:
 - A space with agents ends its row in how long they have been as they are,
   as the agents list writes it (`<1m`, `12m`, `3h`, `2d`), then their
   status drawn as that list draws it: a 12px spinner while one works, a 14px
-  "!" badge when one needs you, a 7px filled dot when one is done. The most
-  urgent status shows (needs you, then done, then working), and the time is
+  "!" badge when one needs you, a 7px filled dot when one is done. One
+  status speaks for the space: needs you, then working, then done (Herdr puts
+  done first; here a finished agent never hides one still at work). It is
+  worked out from `agents()`, not the space's own `status`. The time is
   that status's: where agents need you, the one that has waited longest;
   otherwise the one that changed last. An idle space shows the time alone; a
   space with no agents, nothing. The time is the core's own
@@ -188,9 +190,11 @@ it to each space's row (above); Herdr's own shows it only in its narrow rail.
   hasn't answered last; `↻` nobody has approved; `✓` approved and answered;
   `✓ queued` in the merge queue (only failing checks outrank that).
 - Click a line to open the pull request in the browser (`open`, else
-  `xdg-open`). Right-click for its menu (a 220px popup,
-  `conductr-space-menu`): "Untrack #n", and with more than one line on the
-  space "Untrack all n". Either says in a notification how to add one back.
+  `xdg-open`). Right-click for its menu (a 250px popup,
+  `conductr-space-menu`): "Untrack #n", "Untrack merged / closed (n)" when
+  the space has some that are and some that aren't (and it wouldn't just
+  repeat "Untrack #n"), and with more than one line on the space "Untrack
+  all n". Each says in a notification how to add one back.
   What is untracked, by the menu or by `space-pr.sh rm`, is remembered for
   that space so the branch lookup doesn't bring it back; adding it with
   `space-pr.sh add` forgets that. A closed space's lists are dropped.
@@ -315,16 +319,30 @@ hands it back.
 | `cmd-t` | a new tab in this tab's folder running the same agent, with the model and effort it was started with |
 | `cmd-shift-n` | a new space running the agent, model and effort last picked in the dialog (Claude until then) |
 | `cmd-shift-a` | archive the current space: a worktree through the Remove worktree dialog, anything else is closed after Herdr asks |
+| `cmd-p` | the picker (Herdr's "Go to…"), which here also finds pull requests |
 
 The worktree dialog is Herdr's, with Cancel and Create / Remove buttons added
 beside its key hint. Remove is in the `blocked` color. A worktree Claude Code
 locked (`claude session … (pid N start …)`) is unlocked and removed once the
-space is closed and that process is gone (`lock.js`: `env LC_ALL=C TZ=UTC
+space is closed and that process is gone (`lib/worktree-lock.js`: `env LC_ALL=C TZ=UTC
 ps -p N -o lstart=` prints nothing, or a start time more than 2 seconds from
 the lock's; a date it can't read counts as still running). If that session still
 runs, the space is closed and a notification says the worktree was kept. Any
 other lock shows its reason and turns Remove into Close space, which closes
 the space and keeps the worktree.
+
+Remove doesn't keep you waiting. The dialog checks the worktree (changes,
+submodules, locks), closes the space and is gone; the rest is done by the
+spaces list, which is always there. The dialog adds the removal to the shared
+state `worktree.removals` and runs `conductr-side.remove-worktrees`
+(`conductr-worktree/background.js`); the spaces list empties the list and,
+for each one (`conductr-side/removals.js`), waits up to 30 seconds for the
+space's terminals to stop, checks and clears a Claude lock, and runs
+`git worktree remove` (10 minutes at most). Nothing shows when it goes well.
+One that can't be removed posts a notification, "Worktree <folder> wasn't
+removed", with git's reason. Removals still listed when the app starts are
+done then. If the removal can't be handed on, the dialog does it itself, as
+Herdr's does.
 
 ## Built from
 
@@ -359,8 +377,20 @@ the space and keeps the worktree.
   (`app/icon.png`, an apple touch icon, a sized icon, an iOS app icon, a
   favicon, a logo) and copies it into `mods/conductr-side/space-icons/`:
   an SVG as it is, anything else as a 64px PNG with `sips`.
+- `mods/conductr-picker`: Herdr's `picker` mod (0.1.21), changed on lines
+  ending `// +prs`. Added: `prs.js`. What is typed also finds the pull
+  requests tracked on each space: digits (with or without "#") anywhere in a
+  number, anything else anywhere in "#number title author state"
+  (`lib/pr-search.js` `matchPrs`). A space with a match shows under its
+  header a 32px row for each: number (bright when yours, dim with `@author`
+  when not), state in its color, title, and on the chosen row "↵ space · ⌘↵
+  open". Enter or a click goes to the space; cmd-enter or ctrl+o opens the
+  pull request in the browser. Nothing typed shows Herdr's picker as it is.
+  It reads `space.prs` and `space.prs.found`, which the spaces list writes
+  whenever its answers change.
 - `mods/conductr-worktree`: Herdr's `worktree` mod (0.1.21), changed on lines
-  ending `// +buttons` or `// +lock`. Added: `buttons.js`, `lock.js`.
+  ending `// +buttons`, `// +lock` or `// +background`. Added: `buttons.js`,
+  `background.js`.
 - `mods/conductr-section`: the section dialog. props `{ section }` to edit
   one, `{ space }` for a new one holding that space.
 - `mods/conductr-space-menu`: a space's right-click menu, from the Space
@@ -409,6 +439,9 @@ the space and keeps the worktree.
   `space.dirs` (by folder), `new-agent.last` (`{ agent, model, effort }`),
   `space.prs` (`{ spaceId: [pull request link] }`, in the order added),
   `space.prs.dismissed` (the same shape: the ones untracked on each space),
+  `space.prs.found` (`[{ ref, number, title, state, author, mine }]`: what
+  the lines know of each pull request found, for the picker),
+  `worktree.removals` (worktrees waiting to be removed),
   and Herdr's own `space.colors`. Terminal labels: `prs.add`, `prs.rm`,
   `claude.resume`.
 - Commands: `space.new`, `space.close`, `space.move`, `space.select`,
@@ -425,7 +458,7 @@ the space and keeps the worktree.
   slide. If spaces.js or prs.js change a row's height, change `ROW`,
   `TREE_ROW` and `prHeight` with it, or sorted rows overlap.
 
-- The two cloned mods do not get Herdr's updates. They were cloned at
+- The three cloned mods do not get Herdr's updates. They were cloned at
   0.1.21; on a much newer Herdr, rebuild them from its shipped mods and put
   the tagged lines back. It needs Herdr App 0.1.19 or newer (layout options,
   `agents()[].since`).

@@ -1,6 +1,7 @@
 {
   "global": {
     "cmd-n": "mod.open:conductr-new-agent",
+    "cmd-p": "mod.open:conductr-picker",
     "cmd-t": "conductr-side.same-agent",
     "cmd-shift-t": "conductr-side.new-agent-tab",
     "cmd-shift-n": "conductr-side.new-space",

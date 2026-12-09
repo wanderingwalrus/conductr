@@ -23,7 +23,8 @@ level.
   request and any its agents add: number, open / draft / merged / closed, and one mark for
   the worst thing still in the way (✗ CI failing, ○ nobody has looked, 💬 3
   comments to answer, ↻ waiting on approval, ✓ ready). Click one to open it,
-  right-click to stop tracking it, or all of the space's. See [Pull request lines](#pull-request-lines).
+  right-click to stop tracking it, or all of the space's. `cmd-p` finds one
+  by number, title or author. See [Pull request lines](#pull-request-lines).
 - **Agent status on the space.** A space's row ends in a spinner while an
   agent in it works, a "!" when one needs you and a dot when one is done.
 - **Repo icons.** A space's tile shows its repo's own icon (a favicon, an app
@@ -91,8 +92,8 @@ When HC_TERMINAL_ID is set, run
 you open a pull request or start work on an existing one.
 ```
 
-Right-click a line for its menu: **Untrack #12**, or **Untrack all** of the
-space's.
+Right-click a line for its menu: **Untrack #12**, **Untrack merged /
+closed** when the space has some, or **Untrack all** of the space's.
 
 Status comes from GitHub through [`gh`](https://cli.github.com), which has to
 be installed and signed in (`gh auth login`); every account `gh` knows is
@@ -109,6 +110,7 @@ GitHub Enterprise host, point the list at a command of your own:
 | `cmd-t` | a new tab in this tab's folder running the same agent, model and effort |
 | `cmd-shift-n` | a new space running the agent, model and effort last picked |
 | `cmd-shift-a` | archive the current space |
+| `cmd-p` | Herdr's "Go to…" picker, which also finds pull requests by number, title or author |
 
 ## Install
 
@@ -142,8 +144,8 @@ For the done sound, copy `sounds/choo-choo-steam.mp3` into
 
 ## Good to know
 
-- Built on Herdr App 0.1.21, and needs 0.1.19 or newer. Two of the mods are
-  copies of Herdr's own (`sheet-side`, the sidebar, and `worktree`) and do
+- Built on Herdr App 0.1.21, and needs 0.1.19 or newer. Three of the mods are
+  copies of Herdr's own (`sheet-side`, the sidebar, `worktree` and `picker`) and do
   not get Herdr's updates.
 - Settings › Look has Conductr's own choices while its layout is in use:
   what a space's row ends in (the time, or ahead and behind), the pull
@@ -169,6 +171,16 @@ what each mod is built from, and how to check it works.
 
 - The spaces in no section are ordered by agent unless you choose "As
   dragged" (right-click "Spaces"). Named sections stay as dragged.
+- Archiving a worktree no longer keeps you waiting: the dialog closes as
+  soon as the space does and the folder is removed behind it. You're told
+  only if it couldn't be.
+- Find a pull request from the picker (`cmd-p`): type its number, a word
+  of its title or its author. Enter goes to its space, cmd-enter opens it
+  in the browser. It is a new mod, `conductr-picker`: copy `mods/` again
+  and add the `cmd-p` line from `keys.json` to yours.
+- A pull request line's menu has "Untrack merged / closed".
+- A space with an agent still working shows the spinner, even when
+  another of its agents has finished. The dot waits until all have stopped.
 - Checked against Herdr 0.1.21: the dot on the Settings button also shows
   for an update that is available but not downloaded.
 

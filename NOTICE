@@ -20,6 +20,7 @@ at its top that it was changed, and every changed line in it ends in a
   mods/conductr-side/menus.js      from the `sheet-side` mod, unchanged
   mods/conductr-side/sidebar.js    from the `sheet-side` mod, unchanged
   mods/conductr-worktree/main.js   from the `worktree` mod
+  mods/conductr-picker/main.js     from the `picker` mod
   mods/conductr-space-menu/main.js from the `menu` mod: its Space menu only,
                                    restructured, with the section rows and
                                    the pull request line's menu added,

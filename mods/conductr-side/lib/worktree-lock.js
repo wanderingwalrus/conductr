@@ -1,8 +1,9 @@
+// GENERATED from shared/worktree-lock.js in the repository this mod is developed in. Edit that file, not this copy.
 // @ts-check
 // Claude Code locks a worktree it opens with `claude session <name> (pid N
 // start <date>)` and doesn't always unlock it when the session ends. Such a
-// lock only means something while that process lives. main.js is Herdr's own
-// worktree mod; this file is what was added.
+// lock only means something while that process lives. The Remove worktree
+// dialog reads the lock; the spaces list, which does the removing, checks it.
 
 /**
  * The process behind a Claude session lock, or null for any other lock.

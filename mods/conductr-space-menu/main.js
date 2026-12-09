@@ -8,7 +8,7 @@
 // under it. "Color" opens a row of swatches under it the same way.
 // ↑/↓ move, Enter runs, →/← open and shut the row the keyboard is on, ←/→ move
 // along the swatches, Esc shuts what is open and then the menu.
-// Opened with props { target: { id }, pr: <link> } from a pull request's line
+// Opened with props { target: { id }, pr: <link>, finished: [<link>] } from a pull request's line
 // under the Space, it is that line's menu instead: stop tracking it, or all of
 // the Space's.
 //
@@ -50,12 +50,19 @@ const read = () => parseSections(shared(SECTIONS_KEY));
 /**
  * The space ids the menu was opened with. props() is whatever the opener sent.
  * `pr`: the pull request whose line was clicked, when it is that line's menu.
- * @returns {{ id: string | null, main: string | null, pr: string | null, overlay: string }}
+ * `finished`: the space's pull requests that are merged or closed, as the opener knows them.
+ * @returns {{ id: string | null, main: string | null, pr: string | null, finished: string[], overlay: string }}
  */
 function opened() {
   const p = props() ?? {};
   const id = typeof p.target?.id === "string" ? p.target.id : null;
-  return { id, main: typeof p.main === "string" && p.main !== id ? p.main : null, pr: parseRef(p.pr), overlay: p.overlay };
+  /** @type {string[]} */
+  const finished = [];
+  for (const one of /** @type {unknown[]} */ (Array.isArray(p.finished) ? p.finished : [])) {
+    const ref = parseRef(one);
+    if (ref) finished.push(ref);
+  }
+  return { id, main: typeof p.main === "string" && p.main !== id ? p.main : null, pr: parseRef(p.pr), finished, overlay: p.overlay };
 }
 
 /**
@@ -80,12 +87,17 @@ const numberOf = (ref) => /(\d+)$/.exec(ref)?.[1] ?? "";
 /**
  * A pull request line's rows.
  * @param {string} space @param {string} ref
+ * @param {string[]} finished the ones the opener says are merged or closed
  * @returns {Item[]}
  */
-function prItems(space, ref) {
+function prItems(space, ref, finished) {
   const all = parseStored(shared(PRS_KEY))[space] ?? [];
+  const over = all.filter((x) => finished.includes(x));
+  // Not when it would only repeat the row above or below it.
+  const offerOver = over.length > 0 && over.length < all.length && !(over.length === 1 && over[0] === ref);
   return [
     { label: `Untrack #${numberOf(ref)}`, icon: "minus", act: () => stopTracking(space, [ref]) },
+    ...(offerOver ? [{ label: `Untrack merged / closed (${over.length})`, icon: "check", act: () => stopTracking(space, over) }] : []),
     ...(all.length > 1 ? [{ label: `Untrack all ${all.length}`, icon: "x", act: () => stopTracking(space, all) }] : []),
   ];
 }
@@ -259,8 +271,8 @@ export default class SpaceMenu extends View {
 
   render() {
     const t = /** @type {Theme} */ (theme());
-    const { id, main, pr, overlay } = opened();
-    const list = !id ? [] : pr ? prItems(id, pr) : items(id, main, this.git, this.rest);
+    const { id, main, pr, finished, overlay } = opened();
+    const list = !id ? [] : pr ? prItems(id, pr, finished) : items(id, main, this.git, this.rest);
     const on = list[this.at];
     return v_flex()
       .id("space-menu")

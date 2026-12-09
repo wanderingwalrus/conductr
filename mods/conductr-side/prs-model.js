@@ -333,3 +333,12 @@ export function inOrder(refs, statuses) {
   };
   return [...refs].sort(byRank);
 }
+
+/**
+ * The pull requests among `refs` that are over: merged or closed. One whose
+ * status isn't known yet is not.
+ * @param {string[]} refs @param {Map<string, PrStatus>} statuses
+ */
+export function finished(refs, statuses) {
+  return refs.filter((ref) => ["merged", "closed"].includes(statuses.get(ref)?.state ?? ""));
+}

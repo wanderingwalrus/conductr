@@ -19,8 +19,9 @@ import { checking, exec, hc, home, layoutOptions, machines, notify, openOverlay,
 import { parseOptions } from "./options-model.js";
 import {
   ADD_LABEL, DISMISSED_KEY, PRS_KEY, REMOVE_LABEL, authorShort, needsMe, branchSpace, branchesToAsk, findsBranchPrs, inOrder, inboxOf, missingStatus,
-  parseRef, parseStatuses, parseStored, rowsByRef, statusCommand, toAsk, track, untrack, withFound, withoutClosed,
+  finished, parseRef, parseStatuses, parseStored, rowsByRef, statusCommand, toAsk, track, untrack, withFound, withoutClosed,
 } from "./prs-model.js";
+import { PR_FOUND_KEY, findable, parseFound } from "./lib/pr-search.js";
 import { GH_ASK, GH_FIND, GH_QUERY, githubRef, githubRow, notFound } from "./prs-github.js";
 
 /** @typedef {import("./prs-model.js").PrStatus} PrStatus */
@@ -79,6 +80,16 @@ function placeOf(key) {
 
 /** @param {unknown} e */
 const why = (e) => (e instanceof Error ? e.message : String(e));
+
+/**
+ * Puts what is known of each pull request where the picker searches it,
+ * when that changed.
+ * @param {Map<string, PrStatus>} statuses
+ */
+function publish(statuses) {
+  const now = findable(statuses.values());
+  if (JSON.stringify(now) !== JSON.stringify(parseFound(shared(PR_FOUND_KEY)))) setShared(PR_FOUND_KEY, now);
+}
 
 /**
  * Opens a link in the browser: macOS's `open`, else `xdg-open`.
@@ -169,6 +180,7 @@ class PrMethods {
   startPrs(cx) {
     this.prRows = this.lastAnswer();
     this.prStatus = this.statusesOf([...new Set(Object.values(read()).flat())]);
+    publish(this.prStatus);
     this.prWarned = false;
     this.prAsked = "";
     this.prAskedAt = 0;
@@ -271,6 +283,7 @@ class PrMethods {
       try {
         this.prRows = command ? await this.askCommand(command, refs) : await this.askGithub(refs);
         this.prStatus = this.statusesOf(refs);
+        publish(this.prStatus);
         try {
           localStorage.setItem(LAST_ANSWER, JSON.stringify([...this.prRows.values()]));
         } catch (e) {
@@ -356,12 +369,13 @@ class PrMethods {
   }
 
   /**
-   * A PR line's right-click menu: stop tracking it, or all of the space's.
+   * A PR line's right-click menu: stop tracking it, the space's merged and
+   * closed ones, or all of the space's.
    * @param {string} space @param {PrStatus} pr
    */
   prMenu(space, pr) {
     // A popup is as tall as its rows; height is only the most.
-    openOverlay({ mod: MENU_MOD, kind: "popup", width: 220, height: 120, props: { target: { id: space }, pr: pr.ref } });
+    openOverlay({ mod: MENU_MOD, kind: "popup", width: 250, height: 120, props: { target: { id: space }, pr: pr.ref, finished: finished(read()[space] ?? [], this.prStatus) } });
   }
 
   /**

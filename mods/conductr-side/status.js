@@ -7,7 +7,7 @@
 
 import { div, svg } from "gpui-kit";
 import { agents, window } from "herdr";
-import { ageText, markOf, sinceBySpace } from "./status-model.js";
+import { ageText, markOf, sinceBySpace, statusBySpace } from "./status-model.js";
 
 /** @typedef {Record<string, `#${string}`>} Theme */
 
@@ -15,7 +15,7 @@ import { ageText, markOf, sinceBySpace } from "./status-model.js";
 const AGE_EVERY = 30000;
 
 /**
- * @param {unknown} status the space's most urgent agent status
+ * @param {unknown} status the space's status, from `statuses()`
  * @param {Theme} t
  * @returns {import("gpui-kit").Element | null} null when the row shows no status
  */
@@ -37,6 +37,17 @@ export function statusMark(status, t) {
  */
 export function startAges(cx) {
   cx.timer.every(AGE_EVERY, (cx) => { if (window()?.visible) cx.notify(); });
+}
+
+/**
+ * A function giving the status that speaks for a space, read once per draw:
+ * needs you, then working, then done. Herdr's own (done before working) is
+ * used only where the agents list doesn't know the space.
+ * @returns {(w: { id: string, status?: unknown }) => unknown}
+ */
+export function statuses() {
+  const own = statusBySpace(agents());
+  return (w) => own[w.id] ?? w.status;
 }
 
 /**

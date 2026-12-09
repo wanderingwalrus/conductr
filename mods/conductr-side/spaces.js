@@ -24,7 +24,7 @@ import { installSections } from "./sections-view.js"; // +sections
 import { startShortcuts } from "./shortcuts.js"; // +shortcuts
 import { tileOf } from "./tile.js"; // +icons
 import { nestsWorktrees, namesRepo } from "./worktrees.js"; // +loose
-import { ages, startAges, statusMark } from "./status.js"; // +status
+import { ages, startAges, statuses, statusMark } from "./status.js"; // +status
 import { installPrs } from "./prs.js"; // +prs
 import { parseOptions } from "./options-model.js"; // +loose +status
 
@@ -438,9 +438,10 @@ export class SpaceList {
     const rows = this.ordered(sp, ms);
     const fromIndex = this.pressed === null ? -1 : sp.findIndex(s => s.id === this.pressed);
     const age = ages(t); // +status
+    const status = statuses(); // +status
     const draw = r => {
       const fill = markFill(t, colors[r.w.id]);
-      return collapsed ? this.compact(r, t, fill) : this.withPrs(this.row(r, t, fill, fromIndex, sp, age), r.w, t); // +prs +status
+      return collapsed ? this.compact(r, t, fill, status) : this.withPrs(this.row(r, t, fill, fromIndex, sp, age, status), r.w, t); // +prs +status
     };
     // Where the active space's row lands among the children this returns: the list scrolls by its direct
     // children, and machine headers, login notes and loading rows count too.
@@ -552,13 +553,13 @@ export class SpaceList {
       .when(g.behind > 0, (el) => el.child(div().flex_none().child(`\u2193${g.behind}`)));
   }
 
-  row({ w, i, g, tree, at, sec }, t, fill, fromIndex, sp, age) { // +sections +icons +status
+  row({ w, i, g, tree, at, sec }, t, fill, fromIndex, sp, age, status) { // +sections +icons +status
     const on = w.active;
     const emoji = EMOJI.exec(w.name)?.[0];
     const letters = lettersOn();
     const { pic, label } = tileOf(w, at); // +icons
     const counts = parseOptions(layoutOptions()).rowEnd === "counts"; // +status
-    const mark = statusMark(w.status, t); // +status
+    const mark = statusMark(status(w), t); // +status
     const since = counts ? null : age(w.id); // +status
     return v_flex()
       .relative()
@@ -620,7 +621,7 @@ export class SpaceList {
       );
   }
 
-  compact({ w }, t, fill) {
+  compact({ w }, t, fill, status) { // +status
     const emoji = EMOJI.exec(w.name)?.[0];
     return railCell(h_flex()
       .id(`space-${w.id}`)
@@ -639,7 +640,7 @@ export class SpaceList {
       .child(lettersOn() ? letterMark(w.name, fill, 18, 10.5)
         : emoji ? div().text_size(14).child(emoji)
         : div().size(12).rounded(4).bg(fill).opacity(w.active ? 1 : 0.75))
-      .child(div().absolute().right(2).text_size(10).text_color(tone(t, w.status)).child(glyph(w.status))));
+      .child(div().absolute().right(2).text_size(10).text_color(tone(t, status(w))).child(glyph(status(w))))); // +status
   }
 
   rows(t, collapsed, sp) {

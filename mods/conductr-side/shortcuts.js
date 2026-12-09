@@ -7,9 +7,12 @@
 //   same-agent     a new tab here, running this tab's agent
 //   new-space      a new space running the agent last picked in the New agent dialog
 //   new-agent-tab  the New agent dialog, set to open in a new tab
+//   remove-worktrees  sent by the Remove worktree dialog: remove the worktrees it left (removals.js)
 
 import { focused, knownAgents, nextCommand, notify, openOverlay, panes, run, shared, spaces, terminals } from "herdr";
 import { LAST_KEY, launchArgv, modelOf, parseLast } from "./lib/agent-flags.js";
+import { REMOVALS_COMMAND } from "./lib/removals.js";
+import { removeWaiting } from "./removals.js";
 
 /** @typedef {import("herdr").SpaceInfo} SpaceInfo */
 
@@ -98,18 +101,21 @@ async function newSpace() {
  * @param {{ isWorktree: (space: SpaceInfo) => boolean }} view what the commands ask of the spaces list
  */
 export function startShortcuts(cx, { isWorktree }) {
-  /** @type {Record<string, () => void | Promise<void>>} */
+  /** @type {Record<string, (cx: import("gpui-kit").AsyncContext) => void | Promise<void>>} */
   const commands = {
     "archive": () => archive(isWorktree),
     "same-agent": sameAgent,
     "new-space": newSpace,
     "new-agent-tab": () => { openOverlay({ mod: "conductr-new-agent", kind: "dialog", width: 720, props: { place: "tab" } }); },
+    [REMOVALS_COMMAND]: removeWaiting,
   };
-  cx.spawn(async () => {
+  cx.spawn(async (cx) => {
+    // Worktrees left by a dialog that closed just as the app did.
+    removeWaiting(cx);
     for (;;) {
       const name = await nextCommand();
       try {
-        await commands[name]?.();
+        await commands[name]?.(cx);
       } catch (e) {
         const why = e instanceof Error ? e.message : String(e);
         console.log(`${MOD_DIR}: ${name} failed: ${why}`);

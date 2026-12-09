@@ -5,16 +5,19 @@
 // (https://github.com/herdrdev/herdr-app), changed by Mark Chaimungkalanont, 2026.
 // Licensed under the Apache License, Version 2.0: see LICENSE-APACHE and NOTICE
 // in the folder that holds mods/.
-// What was added is in buttons.js and lock.js, and every line changed here
-// ends in `// +buttons` (Cancel and Create / Remove buttons in the footer) or
-// `// +lock` (a Claude session's lock left behind is cleared on Remove;
-// any other lock leaves Enter closing the space and keeping the worktree).
+// What was added is in buttons.js, background.js and lib/, and every line
+// changed here ends in `// +buttons` (Cancel and Create / Remove buttons in the
+// footer), `// +lock` (a Claude session's lock left behind is cleared on Remove;
+// any other lock leaves Enter closing the space and keeping the worktree) or
+// `// +background` (once the space is closed the dialog goes, and the spaces
+// list removes the worktree).
 // `scripts/upstream-diff.sh conductr-worktree` shows exactly what differs from Herdr's.
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
 import { dialogButton } from "./buttons.js"; // +buttons
-import { PS_ENV, claudeLock, lockIsStale } from "./lock.js"; // +lock
+import { PS_ENV, claudeLock, lockIsStale } from "./lib/worktree-lock.js"; // +lock
+import { handOff } from "./background.js"; // +background
 import { run, props, closeOverlay, theme, spaces, panes, terminals, exec, home, appHome, readTextFile, notify } from "herdr"; // +lock
 
 // Where a space is now: its first terminal's live folder, else where it was made.
@@ -281,6 +284,8 @@ export default class Worktree extends View {
       this.closingTerminals = new Set(panes().filter((p) => p.terminal && tabs.has(p.tab)).map((p) => p.terminal));
       run("space.close", { id: s.id, confirmed: true });
     }
+    // +background: the spaces list waits and removes, and says so if it can't; what follows is for when it couldn't be asked
+    if (handOff({ top: this.repo.top, main: this.repo.main, on: this.on ?? null, force: this.dirty || mods.length > 0, terminals: [...(this.closingTerminals ?? [])], claude })) return ""; // +background
     // Closing the space queues the kills. Wait for its programs to stop writing.
     const deadline = Date.now() + 10_000;
     while (this.closingTerminals?.size && terminals().some((t) => t.state === "live" && this.closingTerminals.has(t.address))) {

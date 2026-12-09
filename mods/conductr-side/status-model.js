@@ -4,8 +4,8 @@
 
 /** @typedef {"working" | "blocked" | "done"} Mark */
 
-/** The statuses a row marks, in the order Herdr ranks them. */
-const MARKS = /** @type {const} */ (["blocked", "done", "working"]);
+/** The statuses a row marks. */
+const MARKS = /** @type {const} */ (["blocked", "working", "done"]);
 
 /**
  * @param {unknown} status a space's status as Herdr reports it
@@ -15,8 +15,29 @@ export function markOf(status) {
   return MARKS.find((m) => m === status) ?? null;
 }
 
-/** How urgent a status is; anything unknown ranks with no agent at all. */
-const RANK = /** @type {Record<string, number>} */ ({ blocked: 4, done: 3, working: 2, idle: 1 });
+/**
+ * Which status speaks for a space; anything unknown ranks with no agent at
+ * all. Herdr puts done above working: here a running agent shows until every
+ * one has stopped, so a finished tab never hides one still at work.
+ */
+const RANK = /** @type {Record<string, number>} */ ({ blocked: 4, working: 3, done: 2, idle: 1 });
+
+/**
+ * Each space's status by that ranking, from `agents()`.
+ * @param {unknown} agents
+ * @returns {Record<string, string>} space id -> status; a space with no agents is left out
+ */
+export function statusBySpace(agents) {
+  /** @type {Record<string, string>} */
+  const out = {};
+  for (const a of Array.isArray(agents) ? agents : []) {
+    if (typeof a !== "object" || a === null) continue;
+    const { space, status } = /** @type {Record<string, unknown>} */ (a);
+    if (typeof space !== "string" || !space || typeof status !== "string" || !RANK[status]) continue;
+    if (RANK[status] > (RANK[out[space]] ?? 0)) out[space] = status;
+  }
+  return out;
+}
 
 /**
  * When each space's most urgent agents got into the state they are in, from
