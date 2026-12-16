@@ -167,6 +167,13 @@ what each mod is built from, and how to check it works.
 
 ## What's new
 
+**15 December 2026**
+
+- Someone else's pull request shows where you stand as its reviewer: an
+  eye (yours to review), `💬n` (your threads wait on the author), `↩`
+  (answered: yours to look at again), `✓` (you approved), or just its
+  state, dim, when you aren't reviewing it. The dot now also marks `↩`.
+
 **9 December 2026**
 
 - The spaces in no section are ordered by agent unless you choose "As

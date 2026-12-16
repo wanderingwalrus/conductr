@@ -3,6 +3,9 @@
 // whether it's open, and one icon for the worst thing
 // still in its way: ✗ CI failing, ○ nobody has looked, 💬n comments the author
 // hasn't answered, ↻ nobody has approved; ✓ ready, ✓ queued in the merge queue.
+// Someone else's shows where I stand as its reviewer instead: an eye (mine to
+// review), 💬n (my threads wait on the author), ↩ (answered: mine again), ✓ (I
+// approved), or just its state, dim, when I'm not reviewing it.
 // Open ones first, then drafts, merged, closed; the first five show.
 // Click one to open it, right-click for a menu that stops tracking it, or all
 // of the space's. A space's branch's own PR is found and added without being
@@ -119,10 +122,11 @@ const GUTTER = 6;
 
 /** @typedef {{ text: string, color: `#${string}` }} Part */
 /** @typedef {import("./prs-model.js").Stage} Stage */
+/** @typedef {import("./prs-model.js").Review} Review */
 /**
  * What each part of a line looks like.
  * @param {Theme} t
- * @returns {{ state: Record<PrStatus["state"], Part>, stage: Record<Stage, Part & { tip: string }> }}
+ * @returns {{ state: Record<PrStatus["state"], Part>, stage: Record<Stage, Part & { tip: string }>, review: Record<Review, Part & { tip: string }> }}
  */
 function looks(t) {
   return {
@@ -141,6 +145,17 @@ function looks(t) {
       unapproved: { text: "\u21BB", color: t.dim, tip: "Comments answered; nobody has approved yet" },
       ready: { text: "\u2713", color: t.ansi2, tip: "Approved, every comment answered" },
       queued: { text: "\u2713 queued", color: t.ansi2, tip: "In the merge queue" },
+    },
+    review: {
+      // Drawn as the eye, in the state's color.
+      todo: { text: "", color: t.dim, tip: "Your review is asked for" },
+      // The count is added where it's drawn.
+      waiting: { text: "\u{1F4AC}", color: t.dim, tip: "of your threads wait on the author" },
+      // The selector keeps the arrow a text glyph where a font would draw an emoji.
+      answered: { text: "\u21A9\uFE0E", color: t.ansi3, tip: "Your comments are answered: yours to look at again" },
+      approved: { text: "\u2713", color: t.ansi2, tip: "You approved it" },
+      // Drawn as the state's word, dim.
+      none: { text: "", color: t.dim, tip: "You aren't reviewing it" },
     },
   };
 }
@@ -166,6 +181,8 @@ class PrMethods {
   prClearing;
   /** @type {Set<string>} spaces whose "+N more" is open */
   prOpen;
+  /** @type {number} how many lines the setting allowed when prOpen was last added to: a change shuts them all */
+  prMost;
   /** @type {Map<string, { on: string, at: number }>} by space: the checkout and branch last looked up for a PR, and when (ms) */
   prFound;
   /** @type {boolean} a branch lookup is under way */
@@ -187,6 +204,7 @@ class PrMethods {
     this.prAsking = false;
     this.prClearing = new Set();
     this.prOpen = new Set();
+    this.prMost = parseOptions(layoutOptions()).prLinesShown;
     this.prFound = new Map();
     this.prFinding = false;
     if (checking()) return;
@@ -385,6 +403,12 @@ class PrMethods {
    */
   prLines(w) {
     const { prLines, prLinesShown: most } = parseOptions(layoutOptions());
+    // A space opened with "+N more" shows every line whatever the setting says,
+    // so a new choice in Settings would seem to do nothing there: it shuts them.
+    if (most !== this.prMost) {
+      this.prMost = most;
+      this.prOpen.clear();
+    }
     const refs = prLines ? inOrder(read()[w.id] ?? [], this.prStatus) : [];
     const open = this.prOpen.has(w.id);
     const shown = open || refs.length <= most ? refs : refs.slice(0, most);
@@ -421,6 +445,24 @@ class PrMethods {
   }
 
   /**
+   * What someone else's open PR shows between its author and its title: one
+   * mark for where I stand as its reviewer, and ✗ while a review would meet
+   * failing CI.
+   * @param {PrStatus} pr @param {ReturnType<typeof looks>} look @param {Theme} t
+   * @returns {Element[]}
+   */
+  reviewMarks(pr, look, t) {
+    if (!pr.review) return [];
+    const state = look.state[pr.state];
+    const mark = look.review[pr.review];
+    if (pr.review === "none") return [div().flex_none().text_color(mark.color).child(state.text)];
+    const first = pr.review === "todo" ? svg(`mods/${MOD_DIR}/eye.svg`).size(12).flex_none().text_color(state.color)
+      : div().flex_none().text_color(mark.color).child(`${mark.text}${pr.review === "waiting" ? pr.myThreads : ""}`);
+    const failing = pr.checks === "fail" && pr.review !== "approved";
+    return failing ? [first, div().flex_none().text_color(t.ansi1).child(look.stage.ci.text)] : [first];
+  }
+
+  /**
    * One PR's line.
    * @param {string} space @param {PrStatus | null} known null until there is an answer
    * @param {string} ref @param {ReturnType<typeof looks>} look @param {Theme} t
@@ -430,6 +472,10 @@ class PrMethods {
     const state = look.state[pr.state];
     const stage = pr.stage ? look.stage[pr.stage] : null;
     const closed = pr.state === "merged" || pr.state === "closed";
+    // Done as far as I'm concerned too: one I approved steps back with them.
+    const quiet = closed || pr.review === "approved";
+    const review = pr.review ? look.review[pr.review] : null;
+    const reviewTip = !review ? "" : pr.review === "waiting" ? `${pr.myThreads} ${review.tip}` : review.tip;
     const where = pr.bitbucket ? "Bitbucket" : "GitHub";
     // gh only knows GitHub: another host's PR needs the layout's own command.
     const unasked = pr.bitbucket && !statusCommand(props(), home());
@@ -437,9 +483,11 @@ class PrMethods {
     const stageTip = !stage ? "" : pr.stage === "comments" ? `${pr.unanswered} ${stage.tip}` : stage.tip;
     const tip = unasked ? `${ref}: ${where} needs a prStatus command in the layout (see RECIPE.md)`
       : known === null ? `${ref}: asking ${where}` : pr.missing ? `${ref}: ${where} has no such PR, or it can't be read${pr.bitbucket ? "" : " (try: gh auth status)"}`
-      : `${pr.title}\n${ref}${stageTip ? `\n${stageTip}` : ""}${pr.changes ? "\nChanges requested" : ""}${
+      // A reviewer's line shows neither the state's word nor conflicts: they are said here.
+      : `${pr.title}\n${ref}${review ? `\n${pr.state === "draft" ? "Draft" : "Open"}` : ""}${stageTip ? `\n${stageTip}` : ""}${
+        pr.changes ? "\nChanges requested" : ""}${review && pr.conflicts ? "\nHas conflicts" : ""}${
         pr.mine ? "\nYours" : pr.author ? `\nBy ${pr.author}` : ""}${
-        pr.reviewing ? "\nYour review is asked for" : needsMe(pr) ? "\nWaiting on you" : ""}`;
+        reviewTip ? `\n${reviewTip}` : needsMe(pr) ? "\nWaiting on you" : ""}`;
     return h_flex().id(`space-pr-${space}-${ref}`).h(LINE).flex_none().pl(INDENT - 2 * GUTTER).pr(8).gap(GUTTER).items_center()
       .text_size(11).text_color(t.dim).rounded(6).cursor_pointer()
       .hover((s) => s.bg(t.hover))
@@ -451,20 +499,19 @@ class PrMethods {
       // A dot when it waits on me. Mine: a bright number. Someone else's: dim, with who wrote it.
       .child(h_flex().w(GUTTER).flex_none().justify_center().when(needsMe(pr), (el) => el.child(
         div().size(4).rounded(2).bg(t.foreground))))
-      .child(div().flex_none().text_color(pr.mine === true ? t.foreground : pr.mine === false ? t.dim : t.muted).when(closed, fade).child(`#${pr.number}`))
-      .when(Boolean(who), (el) => el.child(div().flex_none().when(closed, fade).child(`@${who}`)))
+      .child(div().flex_none().text_color(pr.mine === true ? t.foreground : pr.mine === false ? t.dim : t.muted).when(quiet, fade).child(`#${pr.number}`))
+      .when(Boolean(who), (el) => el.child(div().flex_none().when(quiet, fade).child(`@${who}`)))
       .when(unasked, (el) => el.child(div().flex_none().child("no status")))
       .when(known === null && !unasked, (el) => el.child(div().flex_none().child("…")))
       .when(pr.missing && known !== null && !unasked, (el) => el.child(div().flex_none().text_color(t.ansi1).child("not found")))
       .when(!pr.missing, (el) => el
-        // A merged PR is faded but its "merged" stays bright, as GitHub shows it.
-        // Asked to review it: an eye in the state's color where the word would be.
-        .child(pr.reviewing ? svg(`mods/${MOD_DIR}/eye.svg`).size(12).flex_none().text_color(state.color)
-          : div().flex_none().text_color(state.color).when(pr.state === "closed", fade).child(state.text))
-        .when(Boolean(stage), (line) => line.child(div().flex_none().text_color(stage?.color ?? t.dim)
-          .child(`${stage?.text ?? ""}${pr.stage === "comments" ? pr.unanswered : ""}`)))
-        .when(pr.conflicts, (line) => line.child(div().flex_none().text_color(t.ansi1).when(closed, fade).child("conflicts")))
-        .child(div().flex_1().min_w(0).truncate().when(closed, fade).child(pr.title.replace(/^\[[A-Z][A-Z0-9]+-\d+\]\s*/, ""))));
+        .children(pr.review ? this.reviewMarks(pr, look, t) : [
+          // A merged PR is faded but its "merged" stays bright, as GitHub shows it.
+          div().flex_none().text_color(state.color).when(pr.state === "closed", fade).child(state.text),
+          ...(stage ? [div().flex_none().text_color(stage.color).child(`${stage.text}${pr.stage === "comments" ? pr.unanswered : ""}`)] : []),
+          ...(pr.conflicts ? [div().flex_none().text_color(t.ansi1).when(closed, fade).child("conflicts")] : []),
+        ])
+        .child(div().flex_1().min_w(0).truncate().when(quiet, fade).child(pr.title.replace(/^\[[A-Z][A-Z0-9]+-\d+\]\s*/, ""))));
   }
 }
 

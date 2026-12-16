@@ -44,7 +44,8 @@ export const SPACE_LABEL = "herdr.space";
  * @property {number} updated  when it last changed (ms since 1970); 0: not known
  * @property {boolean | null} mine  whoever is looking wrote it; null: the source doesn't say
  * @property {string} author       who wrote it, "" when not known
- * @property {boolean} reviewing   it is open, someone else's, and whoever is looking is asked to review it
+ * @property {Review | null} review  where whoever is looking stands as its reviewer; null: it is theirs, it is over, or the source doesn't say
+ * @property {number} myThreads    open threads whoever is looking started that the author hasn't answered
  * @property {boolean} missing
  */
 
@@ -53,6 +54,25 @@ export const SPACE_LABEL = "herdr.space";
  * the author hasn't answered, nobody has approved, ready, in the merge queue.
  * @typedef {"ci" | "unreviewed" | "comments" | "unapproved" | "ready" | "queued"} Stage
  */
+
+/**
+ * Where whoever is looking stands as a reviewer of someone else's open PR.
+ * "todo": asked, nothing said yet. "waiting": the author owes an answer on a
+ * thread of theirs. "answered": they have commented, nothing of theirs waits,
+ * and they haven't approved. "approved". "none": not asked, nothing said.
+ * @typedef {"todo" | "waiting" | "answered" | "approved" | "none"} Review
+ */
+const REVIEWS = /** @type {const} */ (["todo", "answered", "waiting", "approved", "none"]);
+
+/**
+ * A row's `myReview`, or what an older row's `reviewing` says of it.
+ * @param {Row} item
+ * @returns {Review | null}
+ */
+function reviewOf(item) {
+  const said = REVIEWS.find((r) => r === item.myReview);
+  return said ?? (item.reviewing === true ? "todo" : null);
+}
 
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
 const isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -82,7 +102,7 @@ export function missingStatus(ref) {
   return {
     ref, number: Number(/(\d+)$/.exec(ref)?.[1] ?? 0), bitbucket: ref.startsWith("https://bitbucket.org/"), title: "",
     state: "open", checks: "none", unanswered: 0, approved: false, changes: false, reviewed: false, queued: false,
-    stage: null, conflicts: false, updated: 0, mine: null, author: "", reviewing: false, missing: true,
+    stage: null, conflicts: false, updated: 0, mine: null, author: "", review: null, myThreads: 0, missing: true,
   };
 }
 
@@ -206,12 +226,15 @@ export function toAsk(refs, statuses) {
  * { url, found, title, state: "OPEN" | "DRAFT" | "MERGED" | "CLOSED", decision,
  *   passed, failed: string[], pending, unanswered, approvals, reviewed, queued,
  *   reviewers: { name: state }, conflicts, updated: an ISO date,
- *   author, mine, reviewing }.
+ *   author, mine, reviewing, myReview: "todo" | "waiting" | "answered" |
+ *   "approved" | "none", myThreads }.
  * A ref it says nothing usable about is missing. Without `approvals`, GitHub's
  * own review decision says whether it's approved; without `reviewed`, it
  * counts as reviewed; without `updated`, when it changed isn't known; without
  * `mine`, lines aren't told apart (`mine`: whoever runs the command wrote it;
- * `reviewing`: they are asked to review it).
+ * `reviewing`: they are asked to review it; `myReview`: where they stand as
+ * its reviewer, see Review; `myThreads`: open threads they started that the
+ * author hasn't answered). Without `myReview`, `reviewing` alone says "todo".
  * @param {string} stdout @param {string[]} refs
  * @returns {Map<string, PrStatus>}
  */
@@ -238,6 +261,7 @@ export function parseStatuses(stdout, refs) {
     const reviewed = item.reviewed !== false;
     const queued = live && item.queued === true;
     const mine = typeof item.mine === "boolean" ? item.mine : null;
+    const review = live && mine === false ? reviewOf(item) : null;
     out.set(ref, {
       ...base,
       title: typeof item.title === "string" ? item.title : "",
@@ -253,7 +277,8 @@ export function parseStatuses(stdout, refs) {
       updated: when(item.updated),
       mine,
       author: typeof item.author === "string" ? item.author.replace(/[\x00-\x1F\x7F]/g, "").trim() : "",
-      reviewing: live && mine === false && item.reviewing === true,
+      review,
+      myThreads: review ? count(item.myThreads) : 0,
       missing: false,
     });
   }
@@ -294,22 +319,23 @@ export function authorShort(author) {
 
 /**
  * Whether a PR waits on whoever is looking. Someone else's: they are asked to
- * review it. Their own, while open or draft: a check is failing, it has
+ * review it, or their comments on it are answered. Their own, while open or draft: a check is failing, it has
  * conflicts, changes were asked for, a thread is unanswered, or it is approved
  * and ready to merge. Waiting on reviewers or the merge queue is not.
  * @param {PrStatus} pr
  */
 export function needsMe(pr) {
   if (pr.missing) return false;
-  if (pr.reviewing) return true;
+  if (pr.review === "todo" || pr.review === "answered") return true;
   if (pr.mine !== true || (pr.state !== "open" && pr.state !== "draft")) return false;
   return pr.conflicts || pr.changes || pr.stage === "ci" || pr.stage === "comments" || pr.stage === "ready";
 }
 
 /**
  * A space's PRs in the order shown: the open ones whoever is looking wrote,
- * then the open ones they are asked to review, then the rest, their own
- * first. Within each: open, draft, merged, closed; within a
+ * then the open ones they are reviewing (theirs to look at first, then the
+ * ones waiting on the author), then the rest, their own first and ones they
+ * approved before ones they aren't reviewing. Within each: open, draft, merged, closed; within a
  * state by stage, worst first; then the one changed last first. Ties stay in
  * the order added. A PR nothing is known about yet comes last.
  * @param {string[]} refs in the order added
@@ -320,16 +346,18 @@ export function inOrder(refs, statuses) {
   /** @param {string} ref */
   const rank = (ref) => {
     const pr = statuses.get(ref);
-    if (!pr || pr.missing) return [4, STATES.length, 0, 0];
+    if (!pr || pr.missing) return [4, 0, STATES.length, 0, 0];
+    const active = pr.review === "todo" || pr.review === "answered" || pr.review === "waiting";
     // A source that doesn't say whose it is sorts with their own.
-    const group = pr.state === "open" ? (pr.mine !== false ? 0 : pr.reviewing ? 1 : 3) : pr.mine !== false ? 2 : 3;
-    return [group, STATES.indexOf(pr.state), pr.stage ? STAGES.indexOf(pr.stage) : STAGES.length, -pr.updated];
+    const group = pr.state === "open" ? (pr.mine !== false ? 0 : active ? 1 : 3) : pr.mine !== false ? 2 : 3;
+    const review = pr.state === "open" && pr.review ? REVIEWS.indexOf(pr.review) : REVIEWS.length;
+    return [group, review, STATES.indexOf(pr.state), pr.stage ? STAGES.indexOf(pr.stage) : STAGES.length, -pr.updated];
   };
   const ranks = new Map(refs.map((ref) => [ref, rank(ref)]));
   /** @param {string} a @param {string} b */
   const byRank = (a, b) => {
     const [x, y] = [ranks.get(a) ?? [], ranks.get(b) ?? []];
-    return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] || x[3] - y[3];
+    return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] || x[3] - y[3] || x[4] - y[4];
   };
   return [...refs].sort(byRank);
 }

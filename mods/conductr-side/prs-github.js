@@ -105,6 +105,27 @@ const login = (author) => {
 const REVIEWS = { APPROVED: "approved", CHANGES_REQUESTED: "changes_requested", COMMENTED: "commented" };
 
 /**
+ * Where someone stands as a reviewer of a PR they didn't write. "todo": asked,
+ * and nothing said yet. "waiting": the author owes an answer on a thread of
+ * theirs. "answered": they have reviewed or commented, nothing of theirs
+ * waits, and they haven't approved (or they are asked again). "approved".
+ * "none": not asked, and nothing said.
+ * @param {object} my
+ * @param {boolean} my.requested  a review request for them is open
+ * @param {string | null} my.latest  their latest review ("approved", "changes_requested", "commented"), null: none
+ * @param {number} my.waiting  open threads they started that the author hasn't spoken last in
+ * @param {boolean} my.spoke  they have reviewed, or started a thread
+ * @returns {"todo" | "waiting" | "answered" | "approved" | "none"}
+ */
+export function myReviewOf({ requested, latest, waiting, spoke }) {
+  // Asked again after a review: the author wants another look, whatever was said before.
+  if (requested) return spoke ? "answered" : "todo";
+  if (latest === "approved") return "approved";
+  if (waiting > 0) return "waiting";
+  return spoke ? "answered" : "none";
+}
+
+/**
  * The row for one PR from GH_QUERY's answer, or notFound for anything else.
  * @param {string} ref @param {unknown} stdout
  * @returns {Row}
@@ -140,6 +161,14 @@ export function githubRow(ref, stdout) {
     if (name) reviewers[name] = "requested";
   }
 
+  // The asker as a reviewer: their own review, and the threads they started.
+  const mine = reviews.find((r) => login(r.author) === me);
+  const latest = mine ? REVIEWS[String(mine.state)] : null;
+  const started = threads.filter((t) => speakers(t)[0] === me);
+  const myThreads = started.filter((t) => t.isResolved !== true && speakers(t).at(-1) !== author).length;
+  const requested = me !== null && reviewers[me] === "requested";
+  const myReview = myReviewOf({ requested, latest, waiting: myThreads, spoke: latest !== null || started.length > 0 });
+
   // A person other than the author, not a bot, has reviewed or said something.
   const people = [...reviews, ...nodes(pr.comments), ...threads.flatMap((t) => nodes(t.comments))].map((x) => rec(x.author));
   const reviewed = people.some((a) => typeof a.login === "string" && a.__typename !== "Bot" && a.login !== author);
@@ -172,6 +201,7 @@ export function githubRow(ref, stdout) {
     reviewed,
     queued: rec(pr.mergeQueueEntry).state !== undefined,
     author,
-    ...(me ? { mine: author === me, reviewing: reviewers[me] === "requested" } : {}),
+    ...(me ? { mine: author === me, reviewing: requested } : {}),
+    ...(me && author !== me ? { myReview, myThreads } : {}),
   };
 }

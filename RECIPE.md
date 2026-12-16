@@ -72,6 +72,7 @@ while it is in use and saved in `settings.json` under `layouts.<layout name>`:
 - "Pull request lines": a switch, on by default (`pr_lines`). Off, tracked
   pull requests stay tracked and are asked about; only the lines go.
 - "Pull requests shown": 3, 5 (default), 8 or All (`pr_lines_shown`).
+  Changing it shuts every space opened with "+N more".
 - "Worktrees under their checkout": a switch, off by default
   (`nest_worktrees`).
 - Herdr's own "Pane gaps" and "Helpers", unchanged, and its "Space marks"
@@ -171,17 +172,35 @@ it to each space's row (above); Herdr's own shows it only in its narrow rail.
   `"props": { "branchPrs": false }` on the `spaces` block turns this off.
 - Lines tell your own pull requests from other people's (ones you review,
   or just follow). Yours: the number in the text color. Someone else's: a dim number, then `@author` (a full name
-  is cut to its first word, anything to 10 characters). One you are asked
-  to review shows an eye in the state's color where the state word would
-  be. "You" is the account `gh` asked as (or whoever the `prStatus` command
-  says). A source that doesn't say draws every line as before: no author.
+  is cut to its first word, anything to 10 characters). "You" is the
+  account `gh` asked as (or whoever the `prStatus` command says). A source
+  that doesn't say draws every line as before: no author.
+- Someone else's open or draft pull request shows where you stand as its
+  reviewer, in place of the state word and the stage:
+  - an eye in the state's color: you are asked to review it and have said
+    nothing yet;
+  - `💬n`, dim: n open threads you started that the author hasn't spoken
+    last in (theirs to answer);
+  - `↩` in yellow: you have reviewed or started a thread, none of yours
+    waits, and you haven't approved, or you are asked again (yours to look
+    at again);
+  - `✓` in green, the line faded: your latest review approves it;
+  - the state word, dim: you aren't asked and have said nothing. A request
+    to a team you are in counts as not asked.
+  A red `✗` follows the first three while a check is failing. Conflicts,
+  the state and the author's own stage are in the tooltip. On GitHub "said"
+  is a review or a review thread, not a plain comment; on Bitbucket, which
+  keeps a reviewer listed, any comment of yours, an approval or a request
+  for changes.
 - A 4px dot before the number says the pull request waits on you: you are
-  asked to review it, or it is yours, open or draft, and a check is
+  asked to review it or your comments on it are answered (the eye and `↩`
+  above), or it is yours, open or draft, and a check is
   failing, it has conflicts, changes were asked for, a thread is
   unanswered, or it is approved and ready to merge. Waiting on reviewers
   or in the merge queue shows no dot.
-- Your open ones come first, then open ones you are asked to review, then
-  the rest with yours first. Within each, open first, then draft,
+- Your open ones come first, then open ones you are reviewing (eye, `↩`,
+  then `💬n`), then the rest with yours first, ones you approved before
+  ones you aren't reviewing. Within each, open first, then draft,
   merged, closed; within a state by stage, worst first; then the one
   changed last.
 - The stage is the worst thing still in an open PR's way, one of: `✗` a
@@ -213,9 +232,12 @@ it to each space's row (above); Herdr's own shows it only in its narrow rail.
   "DRAFT" | "MERGED" | "CLOSED", "failed": ["check name"], "pending": 0,
   "passed": 3, "unanswered": 0, "approvals": 1, "reviewed": true, "queued":
   false, "conflicts": false, "updated": "2026-12-01T10:00:00Z", "author":
-  "sam", "mine": false, "reviewing": true }` (`mine`: whoever runs the
-  command wrote it; `reviewing`: they are asked to review it; both may be
-  left out). This is
+  "sam", "mine": false, "reviewing": true, "myReview": "todo" | "waiting" |
+  "answered" | "approved" | "none", "myThreads": 0 }` (`mine`: whoever runs
+  the command wrote it; `reviewing`: they are asked to review it;
+  `myReview`: where they stand as its reviewer, as above; `myThreads`: the
+  n of `💬n`; all may be left out, and without `myReview` a line shows the
+  eye when `reviewing` and is otherwise drawn like your own). This is
   how Bitbucket, GitLab or a GitHub Enterprise host get a status; without it
   a Bitbucket line says "no status".
 
